@@ -361,7 +361,7 @@ async fn pg_load_snapshot(params: PgConnectParams) -> PgSnapshotResponse {
     if let Ok(rows) = client
         .query(
             "SELECT s.session_id,
-                    COALESCE(MAX(n.client_id), 'unknown') AS client_id,
+                    COALESCE(s.client_id, MAX(n.client_id), 'unknown') AS client_id,
                     COALESCE(MAX(n.cwd), '') AS folder,
                     COALESCE(MAX(n.decision_mode), 'enforce') AS engine_mode,
                     COALESCE(s.created_at, MIN(n.observed_at), 0) AS created_at,
@@ -372,7 +372,7 @@ async fn pg_load_snapshot(params: PgConnectParams) -> PgSnapshotResponse {
                     ) AS title
              FROM sessions s
              LEFT JOIN nodes n ON n.session_id = s.session_id
-             GROUP BY s.session_id, s.created_at
+             GROUP BY s.session_id, s.client_id, s.created_at
              ORDER BY last_seen_at DESC
              LIMIT 100",
             &[],
@@ -413,13 +413,22 @@ async fn pg_load_snapshot(params: PgConnectParams) -> PgSnapshotResponse {
     let mut calls = Vec::new();
     if let Ok(rows) = client
         .query(
-            "SELECT session_id, seq, COALESCE(client_id, 'unknown'), COALESCE(observed_at, 0),
-                    COALESCE(event_name, 'Tool'), COALESCE(intent, event_name, '호출'),
-                    COALESCE(payload_json, ''), COALESCE(LOWER(decision), 'allow'),
+            "SELECT session_id, seq, COALESCE(client_id, 'unknown'), COALESCE(decided_at, observed_at, 0),
+                    COALESCE(substring(payload_json from '\"tool_name\":\"((?:[^\"\\\\]|\\\\.)*)\"'), event_name, 'Tool'),
+                    COALESCE(decision_reason, intent, event_name, '호출'),
+                    COALESCE(
+                      substring(payload_json from '\"command\":\"((?:[^\"\\\\]|\\\\.)*)\"'),
+                      substring(payload_json from '\"file_path\":\"((?:[^\"\\\\]|\\\\.)*)\"'),
+                      substring(payload_json from '\"url\":\"((?:[^\"\\\\]|\\\\.)*)\"'),
+                      substring(payload_json from '\"pattern\":\"((?:[^\"\\\\]|\\\\.)*)\"'),
+                      payload_json,
+                      ''
+                    ),
+                    COALESCE(LOWER(decision), 'allow'),
                     COALESCE(decision_mode, 'enforce'), COALESCE(decision_rule, '')
              FROM nodes
              WHERE kind = 'Call'
-             ORDER BY observed_at DESC NULLS LAST
+             ORDER BY COALESCE(decided_at, observed_at) DESC NULLS LAST
              LIMIT 400",
             &[],
         )

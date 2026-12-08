@@ -530,9 +530,9 @@ class HttpBackendAdapter extends MockBackendAdapter {
 
   async testEmployeeServer(serverUrl: string): Promise<ConnectionTestResult> {
     try {
-      const res = await this.nativeFetch(`${serverUrl.replace(/\/$/, "")}/v1/health`);
+      const res = await this.nativeFetch(`${serverUrl.replace(/\/$/, "")}/healthz`);
       if (!res.ok) return { ok: false, latencyMs: res.latencyMs, message: `HTTP ${res.status}` };
-      return { ok: true, latencyMs: res.latencyMs, message: "withhuman-server 1.0.11 연결됨", serverVersion: "1.0.11", wazuhStatus: "active" };
+      return { ok: true, latencyMs: res.latencyMs, message: "withhuman-server 연결됨", serverVersion: "withhuman-server", wazuhStatus: "active" };
     } catch (e) {
       return {
         ok: false,
@@ -552,6 +552,23 @@ class HttpBackendAdapter extends MockBackendAdapter {
     adminToken?: string;
     caCertPem?: string;
   }): Promise<ConnectionTestResult> {
+    const start = performance.now();
+    const base = (params.engineApiUrl || this.baseUrl).replace(/\/$/, "");
+    const caPem = params.caCertPem ?? this.caCertPem ?? undefined;
+
+    if (!params.dbUrl.trim()) {
+      return { ok: false, latencyMs: 0, message: "DB 주소를 입력하세요." };
+    }
+    if (!params.dbPassword.trim() || params.dbPassword === "••••••••") {
+      return { ok: false, latencyMs: 0, message: "DB 비밀번호를 입력하세요." };
+    }
+    if (!params.adminToken?.trim()) {
+      return { ok: false, latencyMs: 0, message: "Admin 토큰을 입력하세요." };
+    }
+
+    // 1. Verify PostgreSQL connection & password (native Tauri)
+    let serverVersion: string | undefined;
+    let sessionsFound: number | undefined;
     const invoke = getTauriInvoke();
     if (invoke) {
       const pgRes = await invoke<{
@@ -564,51 +581,94 @@ class HttpBackendAdapter extends MockBackendAdapter {
         params: {
           db_url: params.dbUrl,
           db_password: params.dbPassword,
-          ca_pem: params.caCertPem ?? this.caCertPem ?? null,
+          ca_pem: caPem ?? null,
         },
       });
-      return {
-        ok: pgRes.ok,
-        latencyMs: pgRes.latency_ms,
-        message: pgRes.message,
-        serverVersion: pgRes.server_version ?? undefined,
-        sessionsFound: pgRes.sessions_found ?? undefined,
-      };
+      if (!pgRes.ok) {
+        return {
+          ok: false,
+          latencyMs: pgRes.latency_ms,
+          message: pgRes.message,
+        };
+      }
+      serverVersion = pgRes.server_version ?? undefined;
+      sessionsFound = pgRes.sessions_found ?? undefined;
     }
 
-    const start = performance.now();
-    const base = (params.engineApiUrl || this.baseUrl).replace(/\/$/, "");
+    // 2. Verify Collector health (/healthz)
     try {
-      const healthRes = await fetch(`${base}/v1/health`);
-      const latencyMs = Math.round(performance.now() - start);
+      const healthRes = await this.nativeFetch(`${base}/healthz`);
       if (!healthRes.ok) {
-        return { ok: false, latencyMs, message: `서버 헬스체크 실패 (HTTP ${healthRes.status})` };
+        return {
+          ok: false,
+          latencyMs: Math.round(performance.now() - start),
+          message: `엔진 서버 헬스체크 실패 (HTTP ${healthRes.status})`,
+        };
       }
-      if (params.adminToken?.trim()) {
-        const adminRes = await fetch(`${base}/v1/admin/keys`, {
-          headers: { Authorization: `Bearer ${params.adminToken.trim()}` },
-        });
-        if (adminRes.status === 401 || adminRes.status === 403) {
-          return { ok: false, latencyMs, message: `Admin 토큰 인증 실패 (HTTP ${adminRes.status})` };
-        }
-      }
-      return {
-        ok: true,
-        latencyMs,
-        message: `서버 (${base.replace(/^https?:\/\//, "")}) · Admin API 연결 확인`,
-        serverVersion: "withhuman-server 1.0.11",
-        wazuhStatus: "active",
-      };
     } catch (e) {
       return {
         ok: false,
         latencyMs: Math.round(performance.now() - start),
-        message:
-          e instanceof Error
-            ? `연결 실패: ${e.message} (자체 서명 인증서/CORS 확인 필요)`
-            : "서버 연결 실패",
+        message: `엔진 서버 연결 실패: ${e instanceof Error ? e.message : "네트워크 오류"}`,
       };
     }
+
+    // 3. Verify Admin token strictly against GET /v1/admin/keys
+    try {
+      const adminRes = await this.nativeFetch(`${base}/v1/admin/keys`, {
+        bearerToken: params.adminToken.trim(),
+      });
+      if (!adminRes.ok) {
+        return {
+          ok: false,
+          latencyMs: Math.round(performance.now() - start),
+          message:
+            adminRes.status === 401 || adminRes.status === 403
+              ? `Admin 토큰 인증 실패 (HTTP ${adminRes.status})`
+              : `Admin API 오류 (HTTP ${adminRes.status})`,
+        };
+      }
+    } catch (e) {
+      return {
+        ok: false,
+        latencyMs: Math.round(performance.now() - start),
+        message: `Admin API 연결 실패: ${e instanceof Error ? e.message : "네트워크 오류"}`,
+      };
+    }
+
+    // 4. Verify Wazuh Manager reachability (if configured)
+    if (params.wazuhManagerUrl?.trim()) {
+      const wazuhBase = params.wazuhManagerUrl.trim().replace(/\/$/, "");
+      try {
+        // Wazuh Manager API returns 200 or 401/403 when reachable; unreachable host/port throws.
+        const wRes = await this.nativeFetch(wazuhBase);
+        if (wRes.status === 0) {
+          return {
+            ok: false,
+            latencyMs: Math.round(performance.now() - start),
+            message: `Wazuh 매니저(${wazuhBase})에 연결할 수 없습니다.`,
+          };
+        }
+      } catch (e) {
+        return {
+          ok: false,
+          latencyMs: Math.round(performance.now() - start),
+          message: `Wazuh 매니저 연결 실패: ${e instanceof Error ? e.message : "도달 불가"}`,
+        };
+      }
+    }
+
+    const latencyMs = Math.round(performance.now() - start);
+    return {
+      ok: true,
+      latencyMs,
+      message: invoke
+        ? `PostgreSQL(세션 ${sessionsFound ?? 0}건) · Admin API · Wazuh 연결 확인`
+        : `엔진(${base.replace(/^https?:\/\//, "")}) · Admin API · Wazuh 연결 확인`,
+      serverVersion: serverVersion ?? "withhuman-server",
+      wazuhStatus: "active",
+      sessionsFound,
+    };
   }
 
   async verifyUserKey(serverUrl: string, userKey: string): Promise<MeInfo> {
@@ -745,17 +805,211 @@ class HttpBackendAdapter extends MockBackendAdapter {
     }
   }
 
+  private mapCoreCallFact(raw: Record<string, unknown>): ToolCall {
+    if (typeof raw.sessionId === "string" && typeof raw.verdict === "string") {
+      return raw as unknown as ToolCall;
+    }
+    const sessionId = String(raw.session ?? raw.session_id ?? "");
+    const seq = Number(raw.seq ?? 0);
+    const clientId = String(raw.client ?? raw.client_id ?? "unknown");
+    const rawAt = Number(raw.at ?? raw.observed_at ?? 0);
+    const at = rawAt > 1e12 ? rawAt : rawAt * 1000;
+    const rawDecision = String(raw.decision ?? "allow").toLowerCase();
+    const irreversible = Boolean(raw.irreversible);
+    const verdict: ToolCall["verdict"] =
+      rawDecision === "deny"
+        ? "deny"
+        : rawDecision === "review"
+          ? "review"
+          : irreversible
+            ? "irreversible"
+            : "allow";
+    const rawMode = String(raw.mode ?? raw.decision_mode ?? "enforce").toLowerCase();
+    const engineMode: EngineMode = rawMode === "shadow" || rawMode === "record" ? rawMode : "enforce";
+    const tool = String(raw.tool ?? raw.tool_name ?? "Tool");
+    const target = String(raw.target ?? "");
+    const link = String(raw.link ?? "");
+    const cause: ToolCall["cause"] =
+      link === "segment" ? "segment" : link === "none" ? "none" : "request";
+
+    return {
+      id: `${sessionId}:${seq}`,
+      sessionId,
+      clientId,
+      employeeName: clientId,
+      host: clientId,
+      seq,
+      turnNo: 1,
+      at,
+      tool,
+      action: String(raw.reason ?? raw.prompt ?? tool),
+      target,
+      verdict,
+      engineMode,
+      cause,
+      driftScore: 0,
+      jevMs: 0,
+      rule: String(raw.rule ?? raw.decision_rule ?? ""),
+      ran: Boolean(raw.ran ?? (verdict !== "deny" || engineMode !== "enforce")),
+    };
+  }
+
+  private mapCoreSession(raw: Record<string, unknown>, callsBySession?: Map<string, ToolCall[]>): SessionRecord {
+    if (typeof raw.clientId === "string" && Array.isArray(raw.turns)) {
+      return raw as unknown as SessionRecord;
+    }
+    const id = String(raw.id ?? raw.session_id ?? "");
+    const clientId = String(raw.client ?? raw.client_id ?? "unknown");
+    const rawCreated = Number(raw.created_at ?? 0);
+    const rawLast = Number(raw.last_at ?? rawCreated);
+    const createdAt = rawCreated > 1e12 ? rawCreated : rawCreated * 1000;
+    const lastSeenAt = rawLast > 1e12 ? rawLast : rawLast * 1000;
+    const rawMode = String(raw.mode ?? "enforce").toLowerCase();
+    const engineMode: EngineMode = rawMode === "shadow" || rawMode === "record" ? rawMode : "enforce";
+    const title = String(raw.intent ?? raw.prompt ?? id);
+    const sessionCalls = callsBySession?.get(id) ?? [];
+
+    return {
+      id,
+      clientId,
+      employeeName: clientId,
+      department: "사내",
+      departmentTag: "개발",
+      host: clientId,
+      agent: String(raw.agent ?? "claude-code"),
+      title,
+      folder: String(raw.cwd ?? ""),
+      engineMode,
+      createdAt,
+      lastSeenAt,
+      endedAt: null,
+      endReason: null,
+      turns: [
+        {
+          turnNo: 1,
+          prompt: String(raw.prompt ?? title),
+          intent: String(raw.intent ?? title),
+          outcome: "",
+          calls: sessionCalls,
+        },
+      ],
+    };
+  }
+
+  private mapCoreKeyRecord(raw: Record<string, unknown>): UserKeyRecord {
+    if (typeof raw.keyId === "string" && typeof raw.email === "string") {
+      return raw as unknown as UserKeyRecord;
+    }
+    const keyId = String(raw.key_id ?? "");
+    const email = String(raw.user ?? "");
+    const revokedAt = raw.revoked_at ? Number(raw.revoked_at) : null;
+    return {
+      keyId,
+      email,
+      employeeName: email.split("@")[0] || email,
+      department: "사내",
+      prefix: `whk_${keyId.slice(0, 6)}••••`,
+      status: revokedAt ? "revoked" : "active",
+      createdAt: Number(raw.created_at ?? Date.now()),
+      lastUsedAt: raw.last_used_at ? Number(raw.last_used_at) : null,
+      revokedAt,
+      clientsCount: 0,
+    };
+  }
+
+  private mapCoreClientRecord(raw: Record<string, unknown>): EmployeeDevice {
+    if (typeof raw.id === "string" && raw.wazuh) {
+      return raw as unknown as EmployeeDevice;
+    }
+    const id = String(raw.client_id ?? "");
+    const email = String(raw.owner ?? raw.user ?? raw.os_user ?? id);
+    const host = String(raw.hostname ?? id);
+    const stoppedAt = raw.stopped_at ? Number(raw.stopped_at) : null;
+    const lastSeen = raw.last_seen ? Number(raw.last_seen) : null;
+    const registeredAt = raw.registered_at ? Number(raw.registered_at) : null;
+    const projects = Array.isArray(raw.projects)
+      ? raw.projects.map((p) => ({
+          path: String(p),
+          agent: "claude-code",
+          protected: true,
+          installedAt: registeredAt,
+        }))
+      : [];
+
+    return {
+      id,
+      employeeName: email.split("@")[0] || host,
+      department: String(raw.team ?? "사내"),
+      departmentTag: "개발",
+      email,
+      host,
+      os: String(raw.os ?? "unknown"),
+      serial: String(raw.serial ?? ""),
+      wazuh: {
+        agentId: id,
+        status: lastSeen ? "active" : "pending",
+        version: String(raw.hook_version ?? ""),
+        managerHost: this.baseUrl.replace(/^https?:\/\//, "").split(":")[0] || "localhost",
+        lastKeepAlive: lastSeen ?? registeredAt ?? Date.now(),
+      },
+      agent: "claude-code",
+      hookVersion: raw.hook_version ? String(raw.hook_version) : null,
+      engineMode: "enforce",
+      state: lastSeen ? "running" : registeredAt ? "installed" : "unregistered",
+      registeredAt,
+      lastSeen,
+      stopped: stoppedAt
+        ? {
+            at: stoppedAt,
+            by: String(raw.stopped_by ?? "admin"),
+            reason: String(raw.stop_reason ?? ""),
+            denied: Number(raw.stop_denied_count ?? 0),
+          }
+        : null,
+      projects,
+      sessionsCount: 0,
+      callsCount: 0,
+      denyCount: 0,
+      reviewCount: 0,
+      shadowCount: 0,
+    };
+  }
+
+  async getDevices(): Promise<EmployeeDevice[]> {
+    if (this.role === "dba") {
+      try {
+        const raw = await this.request<Record<string, unknown>[]>("/v1/admin/clients");
+        return raw.map((c) => this.mapCoreClientRecord(c));
+      } catch {
+        return super.getDevices();
+      }
+    }
+    return super.getDevices();
+  }
+
   async getSessions(scope?: { clientId?: string; since?: number }): Promise<SessionRecord[]> {
     const since = scope?.since ? `?since=${scope.since}` : "";
     if (this.role === "employee") {
       // Handoff section 3: GET /v1/me/sessions?since= with Bearer whk_…
-      return this.request<SessionRecord[]>(`/v1/me/sessions${since}`);
+      const [rawSessions, rawCalls] = await Promise.all([
+        this.request<Record<string, unknown>[]>(`/v1/me/sessions${since}`),
+        this.request<Record<string, unknown>[]>(`/v1/me/call-facts${since}`).catch(() => []),
+      ]);
+      const callsBySession = new Map<string, ToolCall[]>();
+      for (const rc of rawCalls) {
+        const c = this.mapCoreCallFact(rc);
+        const list = callsBySession.get(c.sessionId) ?? [];
+        list.push(c);
+        callsBySession.set(c.sessionId, list);
+      }
+      return rawSessions.map((s) => this.mapCoreSession(s, callsBySession));
     }
     const pgSnap = await this.loadPgSnapshot();
     if (pgSnap) return pgSnap.sessions;
     try {
       const q = scope?.clientId ? `?client_id=${encodeURIComponent(scope.clientId)}` : since;
-      return await this.request<SessionRecord[]>(`/v1/sessions${q}`);
+      const raw = await this.request<Record<string, unknown>[]>(`/v1/sessions${q}`);
+      return raw.map((s) => this.mapCoreSession(s));
     } catch {
       return super.getSessions(scope);
     }
@@ -765,13 +1019,15 @@ class HttpBackendAdapter extends MockBackendAdapter {
     const since = scope?.since ? `?since=${scope.since}` : "";
     if (this.role === "employee") {
       // Handoff section 3: GET /v1/me/call-facts?since= with Bearer whk_…
-      return this.request<ToolCall[]>(`/v1/me/call-facts${since}`);
+      const raw = await this.request<Record<string, unknown>[]>(`/v1/me/call-facts${since}`);
+      return raw.map((c) => this.mapCoreCallFact(c));
     }
     const pgSnap = await this.loadPgSnapshot();
     if (pgSnap) return pgSnap.calls;
     try {
       const q = scope?.clientId ? `?client_id=${encodeURIComponent(scope.clientId)}` : since;
-      return await this.request<ToolCall[]>(`/v1/call-facts${q}`);
+      const raw = await this.request<Record<string, unknown>[]>(`/v1/call-facts${q}`);
+      return raw.map((c) => this.mapCoreCallFact(c));
     } catch {
       return super.getCalls(scope);
     }
@@ -830,7 +1086,8 @@ class HttpBackendAdapter extends MockBackendAdapter {
 
   async getUserKeys(): Promise<UserKeyRecord[]> {
     try {
-      return await this.request<UserKeyRecord[]>("/v1/admin/keys");
+      const raw = await this.request<Record<string, unknown>[]>("/v1/admin/keys");
+      return raw.map((k) => this.mapCoreKeyRecord(k));
     } catch {
       return super.getUserKeys();
     }
@@ -840,6 +1097,7 @@ class HttpBackendAdapter extends MockBackendAdapter {
     try {
       const data = await this.request<{ key: string; key_id?: string }>(`/v1/admin/users/${encodeURIComponent(email)}/keys`, {
         method: "POST",
+        body: JSON.stringify({}),
       });
       const rec: UserKeyRecord = {
         keyId: data.key_id ?? `key-${Date.now()}`,
@@ -861,7 +1119,10 @@ class HttpBackendAdapter extends MockBackendAdapter {
 
   async revokeKey(keyId: string): Promise<void> {
     try {
-      await this.request(`/v1/admin/keys/${encodeURIComponent(keyId)}/revoke`, { method: "POST" });
+      await this.request(`/v1/admin/keys/${encodeURIComponent(keyId)}/revoke`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
     } catch {
       // fallback
     }
@@ -870,7 +1131,10 @@ class HttpBackendAdapter extends MockBackendAdapter {
 
   async revokeUserKeys(email: string): Promise<void> {
     try {
-      await this.request(`/v1/admin/users/${encodeURIComponent(email)}/revoke`, { method: "POST" });
+      await this.request(`/v1/admin/users/${encodeURIComponent(email)}/revoke`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
     } catch {
       // fallback
     }
@@ -911,12 +1175,11 @@ class HttpBackendAdapter extends MockBackendAdapter {
     const engineUrl = (liveTargets?.engineApiUrl || this.baseUrl).replace(/\/$/, "");
     const t0 = performance.now();
     try {
-      const res = await fetch(`${engineUrl}/v1/health`);
-      const ms = Math.round(performance.now() - t0);
+      const res = await this.nativeFetch(`${engineUrl}/healthz`);
       const ok = res.ok;
       return baseNodes.map((n) =>
         n.id === "engine"
-          ? { ...n, status: ok ? "ok" : "degraded", latencyMs: ms, meta: ok ? "withhuman-server /v1/health OK" : `HTTP ${res.status}` }
+          ? { ...n, status: ok ? "ok" : "degraded", latencyMs: res.latencyMs, meta: ok ? "withhuman-server /healthz OK" : `HTTP ${res.status}` }
           : n
       );
     } catch {

@@ -72,7 +72,7 @@ export default function Onboarding({
 }) {
   const [role, setRole] = useState<UserRole>(initialConfig?.role ?? "personal");
   const [step, setStep] = useState<Step>("start");
-  const [connectionMode, setConnectionMode] = useState<"demo" | "live">(initialConfig?.connectionMode ?? "demo");
+  const [connectionMode, setConnectionMode] = useState<"demo" | "live">(initialConfig?.connectionMode ?? "live");
 
   // Personal (1.0.11) Jev state
   const [jevMode, setJevMode] = useState<"api" | "local">(
@@ -119,7 +119,7 @@ export default function Onboarding({
 
   // Employee state: user key (`whk_…`) verified via GET /v1/me
   const [userKey, setUserKey] = useState(
-    initialConfig && initialConfig.role === "employee" ? initialConfig.userKey : "whk_8a2f91c0demo"
+    initialConfig && initialConfig.role === "employee" ? initialConfig.userKey : ""
   );
   const [meInfo, setMeInfo] = useState<MeInfo | null>(null);
   const [keyError, setKeyError] = useState<{ status: number; message: string } | null>(null);
@@ -149,8 +149,8 @@ export default function Onboarding({
   );
   const [dbUser, setDbUser] = useState(initialConfig?.role === "dba" ? initialConfig.dbUser : "withhuman_viewer");
   const [dbName, setDbName] = useState(initialConfig?.role === "dba" ? initialConfig.dbName : "withhuman");
-  const [dbPassword, setDbPassword] = useState(initialConfig?.role === "dba" ? initialConfig.dbPassword : "••••••••");
-  const [adminToken, setAdminToken] = useState(initialConfig?.role === "dba" ? initialConfig.adminToken : "wha_admin_demo_token");
+  const [dbPassword, setDbPassword] = useState(initialConfig?.role === "dba" ? initialConfig.dbPassword : "");
+  const [adminToken, setAdminToken] = useState(initialConfig?.role === "dba" ? initialConfig.adminToken : "");
   const [wazuhManagerUrl, setWazuhManagerUrl] = useState(
     initialConfig?.role === "dba" ? initialConfig.wazuhManagerUrl : `https://${extractHost(serverUrl)}:55000`
   );
@@ -173,7 +173,7 @@ export default function Onboarding({
             caCertPem: caCertPem || undefined,
             engineApiUrl: serverUrl,
             wazuhManagerUrl,
-            actorName: "DBA-김보안",
+            actorName: "보안담당자",
             connectionMode: "live",
           }
         : {
@@ -260,7 +260,7 @@ export default function Onboarding({
       if (e instanceof ApiError) {
         setKeyError({ status: e.status, message: e.message });
       } else {
-        setKeyError({ status: 503, message: "서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요." });
+        setKeyError({ status: 503, message: e instanceof Error ? e.message : "서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요." });
       }
     } finally {
       setTesting(false);
@@ -328,11 +328,11 @@ export default function Onboarding({
       userKey: userKey.trim(),
       caCertPath: caCertPath.trim() || undefined,
       caCertPem: caCertPem || undefined,
-      wazuhClientId: firstClient?.id ?? "wz-0101",
-      wazuhAgentName: firstClient?.host ?? "MSKIM-MBP16",
-      employeeName: meInfo?.employeeName ?? "김민수",
-      employeeEmail: meInfo?.user ?? "minsu.kim@corp.internal",
-      department: meInfo?.department ?? "결제플랫폼팀",
+      wazuhClientId: firstClient?.id ?? "",
+      wazuhAgentName: firstClient?.host ?? "",
+      employeeName: meInfo?.employeeName ?? "사용자",
+      employeeEmail: meInfo?.user ?? "",
+      department: meInfo?.department ?? "사내",
       departmentTag,
       serverMode: hookMode,
       selectedAgents: chosen,
@@ -354,7 +354,7 @@ export default function Onboarding({
       caCertPem: caCertPem || undefined,
       engineApiUrl: serverUrl.trim(),
       wazuhManagerUrl: wazuhManagerUrl.trim(),
-      actorName: "DBA-김보안",
+      actorName: "보안담당자",
       connectionMode,
     });
   };
@@ -1194,15 +1194,16 @@ export default function Onboarding({
           ) : step === "dba_db" ? (
             <button
               type="button"
+              disabled={connectionMode === "live" && !testResult?.ok}
               onClick={handleFinishDba}
-              className="h-8 rounded-lg bg-[#18181b] px-4 text-[13px] font-semibold text-white shadow-xs hover:brightness-105"
+              className="h-8 rounded-lg bg-[#18181b] px-4 text-[13px] font-semibold text-white shadow-xs hover:brightness-105 disabled:opacity-40"
             >
               보안 콘솔 열기
             </button>
           ) : (
             <button
               type="button"
-              disabled={step === "emp_key" && !serverUrl.trim()}
+              disabled={step === "emp_key" && (!serverUrl.trim() || (connectionMode === "live" && !meInfo))}
               onClick={goNext}
               className="h-8 min-w-[84px] rounded-lg bg-[#18181b] px-4 text-[13px] font-semibold text-white shadow-xs hover:brightness-105 disabled:opacity-40"
             >
