@@ -854,8 +854,69 @@ fn cli_on_path(bin: &str) -> bool {
         .unwrap_or(false)
 }
 
+fn agent_folders_path() -> PathBuf {
+    user_home_dir().join(".withhuman").join("agent-folders.json")
+}
+
+fn load_agent_folders() -> HashMap<String, String> {
+    fs::read_to_string(agent_folders_path())
+        .ok()
+        .and_then(|s| serde_json::from_str::<HashMap<String, String>>(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_agent_folder(agent: &str, folder: Option<&str>) {
+    let mut map = load_agent_folders();
+    match folder.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(f) => {
+            map.insert(agent.to_string(), f.to_string());
+        }
+        None => {
+            map.remove(agent);
+        }
+    }
+    let path = agent_folders_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(&map) {
+        let _ = fs::write(path, json);
+    }
+}
+
+fn project_hook_file(kind: &str, folder: &str) -> Option<PathBuf> {
+    let base = PathBuf::from(folder);
+    match kind {
+        "claude" => Some(base.join(".claude").join("settings.json")),
+        "codex" => Some(base.join(".codex").join("hooks.json")),
+        "cursor" => Some(base.join(".cursor").join("hooks.json")),
+        "copilot" => Some(base.join(".github").join("hooks").join("withhuman-copilot.json")),
+        "antigravity" => Some(base.join(".agents").join("hooks.json")),
+        _ => None,
+    }
+}
+
+fn run_silent_uninstall(python: &str, script: &PathBuf, agent: &str, folder: Option<&str>) {
+    let mut c = silent_command(python);
+    c.arg(script)
+        .arg("--agent")
+        .arg(agent)
+        .arg("--no-persist")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    if let Some(f) = folder.map(str::trim).filter(|s| !s.is_empty()) {
+        c.arg("--project").arg(f);
+    } else if matches!(agent, "claude" | "codex" | "cursor" | "copilot" | "antigravity") {
+        c.arg("--scope").arg("user");
+    }
+    c.arg("--uninstall");
+    let _ = c.status();
+}
+
 fn scan_local_hooks() -> Vec<LocalHookStatus> {
     let home = user_home_dir();
+    let saved_folders = load_agent_folders();
     let specs: [(&str, &str, &str, PathBuf, PathBuf, bool, bool); 7] = [
         (
             "claude",
@@ -899,7 +960,7 @@ fn scan_local_hooks() -> Vec<LocalHookStatus> {
             "antigravity",
             home.join(".gemini"),
             home.join(".gemini").join("config").join("hooks.json"),
-            false,
+            true,
             false,
         ),
         (
@@ -926,11 +987,17 @@ fn scan_local_hooks() -> Vec<LocalHookStatus> {
         .into_iter()
         .map(|(kind, name, bin, dir, cfg, per_folder, per_profile)| {
             let found = dir.exists() || cfg.exists() || cli_on_path(bin);
-            let installed = if cfg.is_dir() {
+            let proj_cfg = saved_folders
+                .get(kind)
+                .and_then(|f| project_hook_file(kind, f))
+                .filter(|p| file_mentions_withhuman(p));
+            let global_installed = if cfg.is_dir() {
                 cfg.exists()
             } else {
                 file_mentions_withhuman(&cfg)
             };
+            let installed = proj_cfg.is_some() || global_installed;
+            let active_cfg = proj_cfg.or_else(|| global_installed.then_some(cfg));
             LocalHookStatus {
                 kind: kind.into(),
                 name: name.into(),
@@ -938,11 +1005,7 @@ fn scan_local_hooks() -> Vec<LocalHookStatus> {
                 per_folder,
                 per_profile,
                 installed,
-                config_path: if installed {
-                    Some(cfg.display().to_string())
-                } else {
-                    None
-                },
+                config_path: active_cfg.map(|p| p.display().to_string()),
             }
         })
         .collect()
@@ -1055,6 +1118,37 @@ fn run_hook_configure_sync(params: HookConfigureParams) -> HookConfigureResponse
     let log_err = log_out.as_ref().ok().and_then(|f| f.try_clone().ok());
 
     let python = if cfg!(target_os = "windows") { "python" } else { "python3" };
+    let prev_folder = load_agent_folders().get(&params.agent).cloned();
+    let req_folder = params
+        .folder
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    // Enforce exact scope switching so a specific folder ONLY hooks that folder,
+    // and clearing the folder switches cleanly back to all folders (--scope user).
+    if params.uninstall {
+        if let Some(pf) = prev_folder.as_deref() {
+            if req_folder != Some(pf) {
+                run_silent_uninstall(python, &script, &params.agent, Some(pf));
+            }
+        }
+        if req_folder.is_some() {
+            run_silent_uninstall(python, &script, &params.agent, None);
+        }
+    } else if let Some(target_f) = req_folder {
+        // Switching to a specific folder: remove any global (--scope user) hook and old folder hook first
+        run_silent_uninstall(python, &script, &params.agent, None);
+        if let Some(pf) = prev_folder.as_deref() {
+            if pf != target_f {
+                run_silent_uninstall(python, &script, &params.agent, Some(pf));
+            }
+        }
+    } else if let Some(pf) = prev_folder.as_deref() {
+        // Switching to all folders (--scope user): remove old project-scoped hook to avoid duplicate events
+        run_silent_uninstall(python, &script, &params.agent, Some(pf));
+    }
+
     let mut cmd = silent_command(python);
     cmd.arg(&script)
         .arg("--agent")
@@ -1069,8 +1163,8 @@ fn run_hook_configure_sync(params: HookConfigureParams) -> HookConfigureResponse
             .stderr(std::process::Stdio::null());
     }
 
-    if let Some(folder) = params.folder.as_deref().filter(|s| !s.trim().is_empty()) {
-        cmd.arg("--project").arg(folder.trim());
+    if let Some(folder) = req_folder {
+        cmd.arg("--project").arg(folder);
     } else if matches!(
         params.agent.as_str(),
         "claude" | "codex" | "cursor" | "copilot" | "antigravity"
@@ -1112,8 +1206,18 @@ fn run_hook_configure_sync(params: HookConfigureParams) -> HookConfigureResponse
             let _ = fs::remove_file(&log_path);
             let trimmed = output_text.trim().to_string();
             let ok = status.map(|s| s.success()).unwrap_or(false);
+            if ok {
+                if params.uninstall {
+                    save_agent_folder(&params.agent, None);
+                } else {
+                    save_agent_folder(&params.agent, req_folder);
+                }
+            }
             if ok && !params.uninstall && params.agent == "claude" {
-                let settings_path = user_home_dir().join(".claude").join("settings.json");
+                let settings_path = match req_folder {
+                    Some(f) => PathBuf::from(f).join(".claude").join("settings.json"),
+                    None => user_home_dir().join(".claude").join("settings.json"),
+                };
                 if let Ok(raw) = fs::read_to_string(&settings_path) {
                     if let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&raw) {
                         if let Some(obj) = val.as_object_mut() {
