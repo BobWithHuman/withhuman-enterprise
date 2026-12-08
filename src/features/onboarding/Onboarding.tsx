@@ -850,7 +850,7 @@ export default function Onboarding({
                   selected={role === "dba"}
                   onClick={() => setRole("dba")}
                   icon={<Database className="size-5" strokeWidth={2.1} />}
-                  title="보안담당자 (DBA)"
+                  title="보안담당자"
                 />
               </div>
             </>

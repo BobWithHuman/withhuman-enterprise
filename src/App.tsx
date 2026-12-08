@@ -216,7 +216,7 @@ export default function App() {
       <nav className="flex w-[212px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground select-none">
         <div className="flex h-14 items-center gap-2 px-5">
           <img src="/logo.png" alt="WithHuman" className="h-[22px] w-auto dark:brightness-0 dark:invert" />
-          <span className="text-[12px] text-muted-foreground">{isDba ? "DBA 콘솔" : isPersonal ? "개인" : "직원"}</span>
+          <span className="text-[12px] text-muted-foreground">{isDba ? "보안담당자" : isPersonal ? "개인" : "직원"}</span>
         </div>
 
         <div className="scroll flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-3">
