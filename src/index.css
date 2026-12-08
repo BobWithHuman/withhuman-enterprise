@@ -159,6 +159,8 @@
     font-family: var(--font-sans);
     font-size: 13px;
     line-height: 1.45;
+    word-break: keep-all;
+    overflow-wrap: break-word;
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
   }

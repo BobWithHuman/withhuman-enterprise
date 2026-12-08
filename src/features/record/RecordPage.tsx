@@ -21,6 +21,7 @@ function normalizeFolder(p: string): string {
 
 export default function RecordPage({
   adapter,
+  employeeMode = false,
   forcedClientId,
   forcedEmployeeName,
   forcedDepartmentTag,
@@ -34,6 +35,7 @@ export default function RecordPage({
   onReauth,
 }: {
   adapter: BackendAdapter;
+  employeeMode?: boolean;
   forcedClientId?: string;
   forcedEmployeeName?: string;
   forcedDepartmentTag?: DepartmentTag;
@@ -55,7 +57,7 @@ export default function RecordPage({
   const [frameReady, setFrameReady] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
-  const isDba = !forcedClientId;
+  const isDba = !employeeMode && !forcedClientId;
 
   const reloadSessions = useCallback(async () => {
     setApiError(null);
@@ -161,14 +163,16 @@ export default function RecordPage({
   return (
     <div className="flex h-full min-w-0 flex-col">
       {/* Top bar: Folder tabs for Employee, Department Tag + Employee filter + Bookmark for DBA */}
-      <div className="flex h-10 shrink-0 items-center justify-between gap-3 border-b bg-card px-4 text-[12px]">
+      <div className="flex h-10 shrink-0 items-center justify-between gap-3 border-b bg-card px-4 text-[12px] whitespace-nowrap">
         <div className="flex min-w-0 items-center gap-2 overflow-x-auto">
-          {forcedClientId ? (
+          {employeeMode || forcedClientId ? (
             <>
-              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-secondary px-2 py-0.5 font-mono text-[11.5px] font-medium text-foreground">
-                <Fingerprint className="size-3 text-muted-foreground" />
-                {forcedEmployeeName}
-              </span>
+              {forcedEmployeeName && (
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-secondary px-2 py-0.5 font-mono text-[11.5px] font-medium text-foreground">
+                  <Fingerprint className="size-3 text-muted-foreground" />
+                  {forcedEmployeeName}
+                </span>
+              )}
               {forcedDepartmentTag && (
                 <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium", TAG_STYLE[forcedDepartmentTag])}>
                   <Tag className="size-3" />
@@ -176,7 +180,7 @@ export default function RecordPage({
                 </span>
               )}
               <span className="mx-1 h-4 w-px shrink-0 bg-border" />
-              <div className="inline-flex items-center gap-1">
+              <div className="inline-flex shrink-0 items-center gap-1">
                 <button
                   type="button"
                   onClick={() => setFolderFilter("all")}

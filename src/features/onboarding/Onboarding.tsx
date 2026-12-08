@@ -66,13 +66,15 @@ function extractHost(url: string): string {
 export default function Onboarding({
   initialConfig,
   onComplete,
+  onCancel,
 }: {
   initialConfig?: AppConfig | null;
   onComplete: (config: AppConfig) => void;
+  onCancel?: () => void;
 }) {
   const [role, setRole] = useState<UserRole>(initialConfig?.role ?? "personal");
   const [step, setStep] = useState<Step>("start");
-  const connectionMode = "live" as const;
+  const [connectionMode] = useState<"demo" | "live">("live");
 
   // Personal (1.0.11) Jev state
   const [jevMode, setJevMode] = useState<"api" | "local">(
@@ -84,12 +86,12 @@ export default function Onboarding({
   const [jevUrl, setJevUrl] = useState(
     initialConfig && initialConfig.role === "personal" && initialConfig.jevUrl
       ? initialConfig.jevUrl
-      : "https://jev.withhuman.org"
+      : ""
   );
   const [jevModel, setJevModel] = useState(
     initialConfig && initialConfig.role === "personal" && initialConfig.jevModel
       ? initialConfig.jevModel
-      : "jev-latest"
+      : ""
   );
   const [jevVerified, setJevVerified] = useState<boolean>(false);
   const [jevChecking, setJevChecking] = useState<boolean>(false);
@@ -100,7 +102,7 @@ export default function Onboarding({
   const [serverUrl, setServerUrl] = useState(
     initialConfig && initialConfig.role !== "personal"
       ? initialConfig.serverUrl
-      : "https://wh-server.corp.internal:8080"
+      : ""
   );
   const [caCertPath, setCaCertPath] = useState(initialConfig?.caCertPath ?? "");
   const [caCertPem, setCaCertPem] = useState(initialConfig?.caCertPem ?? "");
@@ -138,21 +140,20 @@ export default function Onboarding({
   const [agentFolders, setAgentFolders] = useState<Record<string, string>>(
     initialConfig && (initialConfig.role === "employee" || initialConfig.role === "personal") && initialConfig.agentFolders
       ? initialConfig.agentFolders
-      : { claude: "payment-core", cursor: "billing-api" }
+      : {}
   );
+  const [finishing, setFinishing] = useState(false);
 
   // DBA state: PG DB + admin token (handoff section 2)
   const [dbUrl, setDbUrl] = useState(
-    initialConfig?.role === "dba"
-      ? initialConfig.dbUrl
-      : `postgres://withhuman_viewer@${extractHost(serverUrl)}:15432/withhuman?sslmode=require`
+    initialConfig?.role === "dba" ? initialConfig.dbUrl : ""
   );
-  const [dbUser, setDbUser] = useState(initialConfig?.role === "dba" ? initialConfig.dbUser : "withhuman_viewer");
-  const [dbName, setDbName] = useState(initialConfig?.role === "dba" ? initialConfig.dbName : "withhuman");
+  const [dbUser, setDbUser] = useState(initialConfig?.role === "dba" ? initialConfig.dbUser : "");
+  const [dbName, setDbName] = useState(initialConfig?.role === "dba" ? initialConfig.dbName : "");
   const [dbPassword, setDbPassword] = useState(initialConfig?.role === "dba" ? initialConfig.dbPassword : "");
   const [adminToken, setAdminToken] = useState(initialConfig?.role === "dba" ? initialConfig.adminToken : "");
   const [wazuhManagerUrl, setWazuhManagerUrl] = useState(
-    initialConfig?.role === "dba" ? initialConfig.wazuhManagerUrl : `https://${extractHost(serverUrl)}:55000`
+    initialConfig?.role === "dba" ? initialConfig.wazuhManagerUrl : ""
   );
 
   const [testing, setTesting] = useState(false);
@@ -258,7 +259,16 @@ export default function Onboarding({
       if (e instanceof ApiError) {
         setKeyError({ status: e.status, message: e.message });
       } else {
-        setKeyError({ status: 503, message: e instanceof Error ? e.message : "서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요." });
+        const isTauri =
+          typeof (window as unknown as { __TAURI_INTERNALS__?: { invoke?: unknown } }).__TAURI_INTERNALS__?.invoke ===
+          "function";
+        const detail = e instanceof Error ? e.message : "네트워크 오류";
+        setKeyError({
+          status: 0,
+          message: isTauri
+            ? `서버 연결 실패: ${detail}`
+            : `브라우저 미리보기에서는 CORS/자체 CA로 연결할 수 없습니다. 데스크톱 앱(npm run app:run 또는 .exe)에서 실행하세요. (${detail})`,
+        });
       }
     } finally {
       setTesting(false);
@@ -312,31 +322,45 @@ export default function Onboarding({
   };
 
   const handleFinishEmployee = async () => {
-    const chosen = localAgents.filter((a) => a.found && pickedAgents.has(a.kind)).map((a) => a.kind);
-    const cleanedFolders: Record<string, string> = {};
-    for (const kind of chosen) {
-      const f = (agentFolders[kind] ?? "").trim();
-      if (f) cleanedFolders[kind] = f;
-      await adapter.updateLocalHook(kind, { installed: true, mode: hookMode, folder: f || null }, serverUrl.trim(), userKey.trim());
+    if (finishing) return;
+    setFinishing(true);
+    try {
+      const chosen = localAgents.filter((a) => a.found && pickedAgents.has(a.kind)).map((a) => a.kind);
+      const cleanedFolders: Record<string, string> = {};
+      const hookErrors: string[] = [];
+      for (const kind of chosen) {
+        const f = (agentFolders[kind] ?? "").trim();
+        if (f) cleanedFolders[kind] = f;
+        try {
+          await adapter.updateLocalHook(kind, { installed: true, mode: hookMode, folder: f || null }, serverUrl.trim(), userKey.trim());
+        } catch (e) {
+          hookErrors.push(`${kind}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      if (hookErrors.length > 0) {
+        window.alert(`훅 설치 중 오류:\n${hookErrors.join("\n")}\n\n세션 화면의 '에이전트 훅' 탭에서 다시 설치할 수 있습니다.`);
+      }
+      const firstClient = meInfo?.clients[0];
+      onComplete({
+        role: "employee",
+        serverUrl: serverUrl.trim(),
+        userKey: userKey.trim(),
+        caCertPath: caCertPath.trim() || undefined,
+        caCertPem: caCertPem || undefined,
+        wazuhClientId: firstClient?.id ?? "",
+        wazuhAgentName: firstClient?.host ?? "",
+        employeeName: meInfo?.employeeName ?? "",
+        employeeEmail: meInfo?.user ?? "",
+        department: meInfo?.department ?? "사내",
+        departmentTag,
+        serverMode: hookMode,
+        selectedAgents: chosen,
+        agentFolders: cleanedFolders,
+        connectionMode,
+      });
+    } finally {
+      setFinishing(false);
     }
-    const firstClient = meInfo?.clients[0];
-    onComplete({
-      role: "employee",
-      serverUrl: serverUrl.trim(),
-      userKey: userKey.trim(),
-      caCertPath: caCertPath.trim() || undefined,
-      caCertPem: caCertPem || undefined,
-      wazuhClientId: firstClient?.id ?? "",
-      wazuhAgentName: firstClient?.host ?? "",
-      employeeName: meInfo?.employeeName ?? "사용자",
-      employeeEmail: meInfo?.user ?? "",
-      department: meInfo?.department ?? "사내",
-      departmentTag,
-      serverMode: hookMode,
-      selectedAgents: chosen,
-      agentFolders: cleanedFolders,
-      connectionMode,
-    });
   };
 
   const handleFinishDba = () => {
@@ -1055,7 +1079,7 @@ export default function Onboarding({
                 <ReadyRow
                   icon={KeyRound}
                   title="사용자 인증 (/v1/me)"
-                  detail={`${meInfo?.employeeName ?? "김민수"} · ${meInfo?.user ?? "minsu.kim@corp.internal"} [${departmentTag}]`}
+                  detail={`${meInfo?.employeeName || "-"} · ${meInfo?.user || "미인증"} [${departmentTag}]`}
                 />
                 <ReadyRow icon={Wrench} title="에이전트 훅" detail={`${pickedAgents.size}개 에이전트 · 모드 ${hookMode}`} />
               </div>
@@ -1078,31 +1102,62 @@ export default function Onboarding({
                     value={serverUrl}
                     onChange={(v) => {
                       setServerUrl(v);
-                      const h = extractHost(v);
-                      setDbUrl(`postgres://withhuman_viewer@${h}:15432/withhuman?sslmode=require`);
-                      setWazuhManagerUrl(`https://${h}:55000`);
+                      setTestResult(null);
                     }}
-                    placeholder="https://<서버>:8080"
+                    placeholder="예: https://192.168.45.193:8080"
                   />
                   <Label>CA 인증서</Label>
                   <PemFilePicker value={caCertPath} loaded={!!caCertPem} onChange={setCaCertPath} onPickFile={handlePickPemFile} />
                   <Label>DB 주소</Label>
-                  <InputField mono value={dbUrl} onChange={setDbUrl} />
+                  <InputField
+                    mono
+                    value={dbUrl}
+                    onChange={(v) => {
+                      setDbUrl(v);
+                      setTestResult(null);
+                    }}
+                    placeholder="예: postgres://withhuman_viewer@<서버IP>:15432/withhuman?sslmode=require"
+                  />
                   <Label>사용자</Label>
-                  <InputField value={dbUser} onChange={setDbUser} />
+                  <InputField value={dbUser} onChange={setDbUser} placeholder="예: withhuman_viewer" />
                   <Label>데이터베이스</Label>
-                  <InputField value={dbName} onChange={setDbName} />
+                  <InputField value={dbName} onChange={setDbName} placeholder="예: withhuman" />
                   <Label>DB 비밀번호</Label>
-                  <InputField secure value={dbPassword} onChange={setDbPassword} />
+                  <InputField
+                    secure
+                    value={dbPassword}
+                    onChange={(v) => {
+                      setDbPassword(v);
+                      setTestResult(null);
+                    }}
+                    placeholder="서버 설치 시 출력된 DB 비밀번호"
+                  />
                 </div>
               </div>
 
               <div className="flex w-full flex-col gap-3 rounded-2xl border border-[#e4e4e7] bg-white p-4 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
                 <div className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5">
                   <Label>Admin 토큰</Label>
-                  <InputField mono secure value={adminToken} onChange={setAdminToken} placeholder="서버 설치 시 출력된 토큰" />
+                  <InputField
+                    mono
+                    secure
+                    value={adminToken}
+                    onChange={(v) => {
+                      setAdminToken(v);
+                      setTestResult(null);
+                    }}
+                    placeholder="서버 설치 시 출력된 Admin 토큰"
+                  />
                   <Label>Wazuh Manager</Label>
-                  <InputField mono value={wazuhManagerUrl} onChange={setWazuhManagerUrl} />
+                  <InputField
+                    mono
+                    value={wazuhManagerUrl}
+                    onChange={(v) => {
+                      setWazuhManagerUrl(v);
+                      setTestResult(null);
+                    }}
+                    placeholder="선택 · 서버 내부 127.0.0.1:55000 동기화 (비워도 됨)"
+                  />
                 </div>
 
                 <div className="flex items-center justify-between pt-1">
@@ -1131,8 +1186,8 @@ export default function Onboarding({
 
       {/* Bottom navigation bar */}
       <footer className="flex h-16 shrink-0 items-center justify-between border-t border-[#e4e4e7] bg-white/80 px-7 backdrop-blur-xs">
-        <div className="w-24">
-          {stepIdx > 0 && (
+        <div className="w-32">
+          {stepIdx > 0 ? (
             <button
               type="button"
               onClick={goBack}
@@ -1141,7 +1196,16 @@ export default function Onboarding({
               <ChevronLeft className="size-4" />
               이전
             </button>
-          )}
+          ) : onCancel ? (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#71717a] hover:bg-[#f4f4f5] hover:text-[#18181b]"
+            >
+              <ChevronLeft className="size-4" />
+              돌아가기
+            </button>
+          ) : null}
         </div>
 
         <div className="flex items-center gap-2">
@@ -1158,10 +1222,11 @@ export default function Onboarding({
           {step === "emp_ready" ? (
             <button
               type="button"
+              disabled={finishing}
               onClick={handleFinishEmployee}
-              className="h-8 rounded-lg bg-[#18181b] px-4 text-[13px] font-semibold text-white shadow-xs hover:brightness-105"
+              className="h-8 rounded-lg bg-[#18181b] px-4 text-[13px] font-semibold text-white shadow-xs hover:brightness-105 disabled:opacity-60"
             >
-              내 세션 열기
+              {finishing ? "훅 설치 중..." : "내 세션 열기"}
             </button>
           ) : step === "dba_db" ? (
             <button

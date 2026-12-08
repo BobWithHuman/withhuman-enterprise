@@ -5,10 +5,32 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::io::BufReader;
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::time::Instant;
 use tokio_postgres::NoTls;
 use tokio_postgres_rustls::MakeRustlsConnect;
+
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+fn resolve_ca_pem(provided: Option<&str>) -> Option<String> {
+    if let Some(p) = provided.filter(|s| !s.trim().is_empty()) {
+        return Some(p.to_string());
+    }
+    let default_ca = user_home_dir().join(".withhuman").join("ca.pem");
+    fs::read_to_string(default_ca).ok().filter(|s| !s.trim().is_empty())
+}
+
+fn silent_command(program: &str) -> std::process::Command {
+    let mut cmd = std::process::Command::new(program);
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
 
 #[derive(Serialize)]
 struct LocalWazuhIdentity {
@@ -93,6 +115,77 @@ struct PgSnapshotResponse {
     calls: Vec<PgCallRow>,
 }
 
+#[derive(Serialize)]
+struct PgDeviceRow {
+    id: String,
+    employee_name: String,
+    department: String,
+    email: String,
+    host: String,
+    os: String,
+    serial: String,
+    wazuh_agent_id: String,
+    wazuh_status: String,
+    wazuh_last_seen: i64,
+    agent: Option<String>,
+    hook_version: Option<String>,
+    registered: bool,
+    registered_at: Option<i64>,
+    last_seen: Option<i64>,
+    stopped_at: Option<i64>,
+    stopped_by: Option<String>,
+    stop_reason: Option<String>,
+    stop_denied: i64,
+    sessions_count: i64,
+    calls_count: i64,
+    deny_count: i64,
+    review_count: i64,
+}
+
+#[derive(Serialize)]
+struct PgDevicesResponse {
+    ok: bool,
+    error: Option<String>,
+    devices: Vec<PgDeviceRow>,
+    edr_active: i64,
+    edr_total: i64,
+}
+
+#[derive(Serialize)]
+struct PgMarksResponse {
+    ok: bool,
+    error: Option<String>,
+    marks: HashMap<String, String>,
+}
+
+#[derive(Serialize)]
+struct LocalHookStatus {
+    kind: String,
+    name: String,
+    found: bool,
+    per_folder: bool,
+    per_profile: bool,
+    installed: bool,
+    config_path: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct HookConfigureParams {
+    agent: String,
+    server_url: String,
+    user_key: Option<String>,
+    folder: Option<String>,
+    ca_pem: Option<String>,
+    uninstall: bool,
+}
+
+#[derive(Serialize)]
+struct HookConfigureResponse {
+    ok: bool,
+    message: String,
+    hooks: Vec<LocalHookStatus>,
+}
+
 /// Reads the embedded Wazuh Agent `client.keys` file on Windows, macOS, or Linux.
 #[tauri::command]
 fn detect_wazuh_identity() -> LocalWazuhIdentity {
@@ -132,9 +225,10 @@ fn detect_wazuh_identity() -> LocalWazuhIdentity {
 async fn http_request(req: HttpProxyRequest) -> HttpProxyResponse {
     let start = Instant::now();
     let mut builder = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(12));
+        .timeout(std::time::Duration::from_secs(15));
 
-    if let Some(pem) = req.ca_pem.as_deref().filter(|s| !s.trim().is_empty()) {
+    let resolved_ca = resolve_ca_pem(req.ca_pem.as_deref());
+    if let Some(pem) = resolved_ca.as_deref() {
         match reqwest::Certificate::from_pem(pem.as_bytes()) {
             Ok(cert) => {
                 builder = builder.add_root_certificate(cert);
@@ -216,8 +310,14 @@ fn build_pg_config(db_url: &str, db_password: Option<&str>) -> Result<tokio_post
 fn build_rustls_connector(ca_pem: Option<&str>) -> Result<MakeRustlsConnect, String> {
     let mut root_store = RootCertStore::empty();
     root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    // Load OS trust store (Windows certutil Root, macOS Keychain, Linux ca-certificates)
+    let native = rustls_native_certs::load_native_certs();
+    for cert in native.certs {
+        let _ = root_store.add(cert);
+    }
 
-    if let Some(pem) = ca_pem.filter(|s| !s.trim().is_empty()) {
+    let resolved_ca = resolve_ca_pem(ca_pem);
+    if let Some(pem) = resolved_ca.as_deref() {
         let mut reader = BufReader::new(pem.as_bytes());
         let certs = rustls_pemfile::certs(&mut reader)
             .collect::<Result<Vec<_>, _>>()
@@ -361,18 +461,19 @@ async fn pg_load_snapshot(params: PgConnectParams) -> PgSnapshotResponse {
     if let Ok(rows) = client
         .query(
             "SELECT s.session_id,
-                    COALESCE(s.client_id, MAX(n.client_id), 'unknown') AS client_id,
+                    COALESCE(MAX(n.client_id), s.client_id, 'unknown') AS client_id,
                     COALESCE(MAX(n.cwd), '') AS folder,
-                    COALESCE(MAX(n.decision_mode), 'enforce') AS engine_mode,
+                    COALESCE(MAX(n.decision_mode), 'shadow') AS engine_mode,
                     COALESCE(s.created_at, MIN(n.observed_at), 0) AS created_at,
                     COALESCE(MAX(n.observed_at), s.created_at, 0) AS last_seen_at,
                     COALESCE(
                       (SELECT n2.intent FROM nodes n2 WHERE n2.session_id = s.session_id AND n2.intent IS NOT NULL AND n2.intent <> '' ORDER BY n2.seq ASC LIMIT 1),
                       s.session_id
-                    ) AS title
+                    ) AS title,
+                    COALESCE(s.user_email, '') AS user_email
              FROM sessions s
              LEFT JOIN nodes n ON n.session_id = s.session_id
-             GROUP BY s.session_id, s.client_id, s.created_at
+             GROUP BY s.session_id, s.client_id, s.user_email, s.created_at
              ORDER BY last_seen_at DESC
              LIMIT 100",
             &[],
@@ -387,11 +488,13 @@ async fn pg_load_snapshot(params: PgConnectParams) -> PgSnapshotResponse {
             let created_at: i64 = r.get(4);
             let last_seen_at: i64 = r.get(5);
             let title: String = r.get(6);
+            let user_email: String = r.get(7);
 
             let (host, emp, dept, agent) = client_map
                 .get(&client_id)
                 .cloned()
                 .unwrap_or_else(|| (client_id.clone(), client_id.clone(), "사내".into(), "claude-code".into()));
+            let emp = if !user_email.is_empty() { user_email } else { emp };
 
             sessions.push(PgSessionRow {
                 session_id,
@@ -480,6 +583,540 @@ async fn pg_load_snapshot(params: PgConnectParams) -> PgSnapshotResponse {
     }
 }
 
+/// Loads real devices by combining `clients`, `edr_devices` (Wazuh), and session/call stats.
+#[tauri::command]
+async fn pg_load_devices(params: PgConnectParams) -> PgDevicesResponse {
+    let client = match connect_pg(&params).await {
+        Ok(c) => c,
+        Err(e) => {
+            return PgDevicesResponse {
+                ok: false,
+                error: Some(e),
+                devices: vec![],
+                edr_active: 0,
+                edr_total: 0,
+            };
+        }
+    };
+
+    #[derive(Clone)]
+    struct Edr {
+        agent_id: String,
+        name: String,
+        os: String,
+        status: String,
+        serial: String,
+        last_seen: i64,
+    }
+
+    let mut edr_list: Vec<Edr> = Vec::new();
+    if let Ok(rows) = client
+        .query(
+            "SELECT agent_id, COALESCE(name, ''), COALESCE(os, ''), COALESCE(status, 'disconnected'),
+                    COALESCE(serial, ''), COALESCE(last_seen, synced_at, 0)
+             FROM edr_devices
+             ORDER BY agent_id",
+            &[],
+        )
+        .await
+    {
+        for r in rows {
+            edr_list.push(Edr {
+                agent_id: r.get(0),
+                name: r.get(1),
+                os: r.get(2),
+                status: r.get(3),
+                serial: r.get(4),
+                last_seen: r.get(5),
+            });
+        }
+    }
+    let edr_total = edr_list.len() as i64;
+    let edr_active = edr_list.iter().filter(|e| e.status == "active").count() as i64;
+
+    // Session & call counts grouped by client_id
+    let mut stats: HashMap<String, (i64, i64, i64, i64)> = HashMap::new();
+    if let Ok(rows) = client
+        .query(
+            "SELECT s.client_id,
+                    COUNT(DISTINCT s.session_id)::bigint,
+                    COUNT(n.seq) FILTER (WHERE n.kind = 'Call')::bigint,
+                    COUNT(n.seq) FILTER (WHERE n.kind = 'Call' AND n.decision = 'DENY')::bigint,
+                    COUNT(n.seq) FILTER (WHERE n.kind = 'Call' AND n.decision = 'REVIEW')::bigint
+             FROM sessions s
+             LEFT JOIN nodes n ON n.session_id = s.session_id
+             WHERE s.client_id IS NOT NULL
+             GROUP BY s.client_id",
+            &[],
+        )
+        .await
+    {
+        for r in rows {
+            let cid: String = r.get(0);
+            stats.insert(cid, (r.get(1), r.get(2), r.get(3), r.get(4)));
+        }
+    }
+
+    let mut devices: Vec<PgDeviceRow> = Vec::new();
+    let mut matched_edr: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    if let Ok(rows) = client
+        .query(
+            "SELECT client_id, COALESCE(team, '사내'), COALESCE(hostname, client_id),
+                    COALESCE(os, ''), COALESCE(os_user, ''), hook_version, agent,
+                    COALESCE(NULLIF(owner_email, ''), user_email, os_user, client_id),
+                    COALESCE(serial, ''), registered_at, last_seen,
+                    stopped_at, stopped_by, stop_reason, COALESCE(stop_denied_count, 0)
+             FROM clients
+             ORDER BY GREATEST(COALESCE(last_seen, 0), COALESCE(updated_at, 0)) DESC, client_id",
+            &[],
+        )
+        .await
+    {
+        for r in rows {
+            let client_id: String = r.get(0);
+            let team: String = r.get(1);
+            let host: String = r.get(2);
+            let os: String = r.get(3);
+            let _os_user: String = r.get(4);
+            let hook_version: Option<String> = r.get(5);
+            let agent: Option<String> = r.get(6);
+            let email: String = r.get(7);
+            let serial: String = r.get(8);
+            let registered_at: Option<i64> = r.get(9);
+            let last_seen: Option<i64> = r.get(10);
+            let stopped_at: Option<i64> = r.get(11);
+            let stopped_by: Option<String> = r.get(12);
+            let stop_reason: Option<String> = r.get(13);
+            let stop_denied: i64 = r.get(14);
+
+            // Match EDR by serial first, then hostname (same priority as generator/edr.rs)
+            let edr = edr_list
+                .iter()
+                .find(|e| !serial.is_empty() && !e.serial.is_empty() && e.serial.eq_ignore_ascii_case(&serial))
+                .or_else(|| {
+                    edr_list
+                        .iter()
+                        .find(|e| !host.is_empty() && !e.name.is_empty() && e.name.eq_ignore_ascii_case(&host))
+                });
+
+            let (wazuh_agent_id, wazuh_status, wazuh_last_seen, edr_os) = if let Some(e) = edr {
+                matched_edr.insert(e.agent_id.clone());
+                (e.agent_id.clone(), e.status.clone(), e.last_seen, e.os.clone())
+            } else {
+                (String::new(), "never_connected".into(), 0, String::new())
+            };
+
+            let (sessions_count, calls_count, deny_count, review_count) =
+                stats.get(&client_id).copied().unwrap_or((0, 0, 0, 0));
+            let emp_name = email.split('@').next().unwrap_or(&email).to_string();
+
+            devices.push(PgDeviceRow {
+                id: client_id,
+                employee_name: emp_name,
+                department: team,
+                email,
+                host,
+                os: if !os.is_empty() { os } else { edr_os },
+                serial,
+                wazuh_agent_id,
+                wazuh_status,
+                wazuh_last_seen,
+                agent,
+                hook_version,
+                registered: true,
+                registered_at,
+                last_seen,
+                stopped_at,
+                stopped_by,
+                stop_reason,
+                stop_denied,
+                sessions_count,
+                calls_count,
+                deny_count,
+                review_count,
+            });
+        }
+    }
+
+    // Include Wazuh EDR devices not yet matched to any registered WithHuman client
+    for e in edr_list {
+        if matched_edr.contains(&e.agent_id) {
+            continue;
+        }
+        devices.push(PgDeviceRow {
+            id: format!("wz-{}", e.agent_id),
+            employee_name: format!("미등록 ({})", e.name),
+            department: "Wazuh".into(),
+            email: String::new(),
+            host: e.name,
+            os: e.os,
+            serial: e.serial,
+            wazuh_agent_id: e.agent_id,
+            wazuh_status: e.status,
+            wazuh_last_seen: e.last_seen,
+            agent: None,
+            hook_version: None,
+            registered: false,
+            registered_at: None,
+            last_seen: Some(e.last_seen),
+            stopped_at: None,
+            stopped_by: None,
+            stop_reason: None,
+            stop_denied: 0,
+            sessions_count: 0,
+            calls_count: 0,
+            deny_count: 0,
+            review_count: 0,
+        });
+    }
+
+    PgDevicesResponse {
+        ok: true,
+        error: None,
+        devices,
+        edr_active,
+        edr_total,
+    }
+}
+
+/// Loads real session triage marks from `session_marks`.
+#[tauri::command]
+async fn pg_load_marks(params: PgConnectParams) -> PgMarksResponse {
+    let client = match connect_pg(&params).await {
+        Ok(c) => c,
+        Err(e) => {
+            return PgMarksResponse {
+                ok: false,
+                error: Some(e),
+                marks: HashMap::new(),
+            };
+        }
+    };
+    let mut marks = HashMap::new();
+    if let Ok(rows) = client
+        .query("SELECT session_id, state FROM session_marks", &[])
+        .await
+    {
+        for r in rows {
+            marks.insert(r.get::<_, String>(0), r.get::<_, String>(1));
+        }
+    }
+    PgMarksResponse {
+        ok: true,
+        error: None,
+        marks,
+    }
+}
+
+fn user_home_dir() -> PathBuf {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn file_mentions_withhuman(path: &PathBuf) -> bool {
+    fs::read_to_string(path)
+        .map(|s| {
+            let low = s.to_ascii_lowercase();
+            low.contains("withhuman")
+        })
+        .unwrap_or(false)
+}
+
+fn cli_on_path(bin: &str) -> bool {
+    let probe = if cfg!(target_os = "windows") { "where" } else { "which" };
+    silent_command(probe)
+        .arg(bin)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+fn scan_local_hooks() -> Vec<LocalHookStatus> {
+    let home = user_home_dir();
+    let specs: [(&str, &str, &str, PathBuf, PathBuf, bool, bool); 7] = [
+        (
+            "claude",
+            "Claude Code",
+            "claude",
+            home.join(".claude"),
+            home.join(".claude").join("settings.json"),
+            true,
+            false,
+        ),
+        (
+            "codex",
+            "Codex",
+            "codex",
+            home.join(".codex"),
+            home.join(".codex").join("hooks.json"),
+            true,
+            false,
+        ),
+        (
+            "cursor",
+            "Cursor",
+            "cursor",
+            home.join(".cursor"),
+            home.join(".cursor").join("hooks.json"),
+            true,
+            false,
+        ),
+        (
+            "copilot",
+            "GitHub Copilot",
+            "copilot",
+            home.join(".copilot"),
+            home.join(".copilot").join("hooks").join("withhuman.json"),
+            true,
+            false,
+        ),
+        (
+            "antigravity",
+            "Antigravity",
+            "antigravity",
+            home.join(".gemini"),
+            home.join(".gemini").join("antigravity").join("hooks.json"),
+            false,
+            false,
+        ),
+        (
+            "hermes",
+            "Hermes",
+            "hermes",
+            home.join(".hermes"),
+            home.join(".hermes").join("plugins").join("withhuman"),
+            false,
+            true,
+        ),
+        (
+            "openclaw",
+            "OpenClaw",
+            "openclaw",
+            home.join(".openclaw"),
+            home.join(".openclaw").join("withhuman"),
+            false,
+            true,
+        ),
+    ];
+
+    specs
+        .into_iter()
+        .map(|(kind, name, bin, dir, cfg, per_folder, per_profile)| {
+            let found = dir.exists() || cfg.exists() || cli_on_path(bin);
+            let installed = if cfg.is_dir() {
+                cfg.exists()
+            } else {
+                file_mentions_withhuman(&cfg)
+            };
+            LocalHookStatus {
+                kind: kind.into(),
+                name: name.into(),
+                found,
+                per_folder,
+                per_profile,
+                installed,
+                config_path: if installed {
+                    Some(cfg.display().to_string())
+                } else {
+                    None
+                },
+            }
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn detect_local_hooks() -> Vec<LocalHookStatus> {
+    scan_local_hooks()
+}
+
+const EMBEDDED_CLIENT_FILES: &[(&str, &str)] = &[
+    ("configure.py", include_str!("../embedded_client/configure.py")),
+    ("settings.json", include_str!("../embedded_client/settings.json")),
+    ("hooks/pre-tool-use.py", include_str!("../embedded_client/hooks/pre-tool-use.py")),
+    ("hooks/withhuman_bridge.py", include_str!("../embedded_client/hooks/withhuman_bridge.py")),
+    ("antigravity/antigravity_transcript.py", include_str!("../embedded_client/antigravity/antigravity_transcript.py")),
+    ("antigravity/withhuman-hook.py", include_str!("../embedded_client/antigravity/withhuman-hook.py")),
+    ("codex/codex_transcript.py", include_str!("../embedded_client/codex/codex_transcript.py")),
+    ("codex/withhuman-hook.py", include_str!("../embedded_client/codex/withhuman-hook.py")),
+    ("copilot/copilot_transcript.py", include_str!("../embedded_client/copilot/copilot_transcript.py")),
+    ("copilot/withhuman-hook.py", include_str!("../embedded_client/copilot/withhuman-hook.py")),
+    ("cursor/withhuman-hook.py", include_str!("../embedded_client/cursor/withhuman-hook.py")),
+    ("hermes/plugin.yaml", include_str!("../embedded_client/hermes/plugin.yaml")),
+    ("hermes/withhuman-hook.py", include_str!("../embedded_client/hermes/withhuman-hook.py")),
+    ("hermes/__init__.py", include_str!("../embedded_client/hermes/__init__.py")),
+    ("openclaw/index.js", include_str!("../embedded_client/openclaw/index.js")),
+    ("openclaw/openclaw.plugin.json", include_str!("../embedded_client/openclaw/openclaw.plugin.json")),
+    ("openclaw/package.json", include_str!("../embedded_client/openclaw/package.json")),
+    ("openclaw/withhuman-hook.py", include_str!("../embedded_client/openclaw/withhuman-hook.py")),
+];
+
+fn extract_embedded_client() -> Option<PathBuf> {
+    let base = user_home_dir().join(".withhuman").join("client");
+    for (rel, content) in EMBEDDED_CLIENT_FILES {
+        let dest = base.join(rel);
+        if let Some(parent) = dest.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if fs::write(&dest, content).is_err() {
+            return None;
+        }
+    }
+    let cfg = base.join("configure.py");
+    cfg.is_file().then_some(cfg)
+}
+
+fn find_configure_py() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("WITHHUMAN_CONFIGURE_PY") {
+        let pb = PathBuf::from(p);
+        if pb.is_file() {
+            return Some(pb);
+        }
+    }
+    let candidates = [
+        PathBuf::from(r"C:\WithHuman\withhuman-server\deploy\client\configure.py"),
+        PathBuf::from(r"C:\WithHuman\withhuman-core\deploy\client\configure.py"),
+        PathBuf::from("../withhuman-server/deploy/client/configure.py"),
+        PathBuf::from("../withhuman-core/deploy/client/configure.py"),
+    ];
+    if let Some(found) = candidates.into_iter().find(|p| p.is_file()) {
+        return Some(found);
+    }
+    extract_embedded_client()
+}
+
+#[tauri::command]
+async fn run_hook_configure(params: HookConfigureParams) -> HookConfigureResponse {
+    tokio::task::spawn_blocking(move || run_hook_configure_sync(params))
+        .await
+        .unwrap_or_else(|e| HookConfigureResponse {
+            ok: false,
+            message: format!("훅 설치 작업 오류: {e}"),
+            hooks: scan_local_hooks(),
+        })
+}
+
+fn run_hook_configure_sync(params: HookConfigureParams) -> HookConfigureResponse {
+    let Some(script) = find_configure_py() else {
+        return HookConfigureResponse {
+            ok: false,
+            message: "configure.py를 찾을 수 없습니다 (WITHHUMAN_CONFIGURE_PY 환경변수 확인).".into(),
+            hooks: scan_local_hooks(),
+        };
+    };
+
+    let mut ca_path: Option<PathBuf> = None;
+    let resolved_ca = resolve_ca_pem(params.ca_pem.as_deref());
+    if let Some(pem) = resolved_ca.as_deref() {
+        let dir = user_home_dir().join(".withhuman");
+        let _ = fs::create_dir_all(&dir);
+        let p = dir.join("ca.pem");
+        if fs::write(&p, pem).is_ok() {
+            #[cfg(target_os = "windows")]
+            {
+                let _ = silent_command("reg")
+                    .args(["add", r"HKCU\Environment", "/v", "SSL_CERT_FILE", "/t", "REG_SZ", "/d"])
+                    .arg(&p)
+                    .arg("/f")
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status();
+            }
+            ca_path = Some(p);
+        }
+    }
+
+    let log_path = std::env::temp_dir().join(format!("wh-hook-cfg-{}.log", std::process::id()));
+    let log_out = fs::File::create(&log_path);
+    let log_err = log_out.as_ref().ok().and_then(|f| f.try_clone().ok());
+
+    let python = if cfg!(target_os = "windows") { "python" } else { "python3" };
+    let mut cmd = silent_command(python);
+    cmd.arg(&script)
+        .arg("--agent")
+        .arg(&params.agent)
+        .arg("--server")
+        .arg(params.server_url.trim())
+        .arg("--no-persist")
+        .stdin(std::process::Stdio::null());
+
+    if let (Ok(out_f), Some(err_f)) = (log_out, log_err) {
+        cmd.stdout(std::process::Stdio::from(out_f))
+            .stderr(std::process::Stdio::from(err_f));
+    } else {
+        cmd.stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+    }
+
+    if params.uninstall {
+        cmd.arg("--uninstall");
+    } else if let Some(key) = params.user_key.as_deref().filter(|s| !s.trim().is_empty()) {
+        cmd.arg("--key").arg(key.trim());
+    }
+
+    if let Some(folder) = params.folder.as_deref().filter(|s| !s.trim().is_empty()) {
+        cmd.arg("--project").arg(folder.trim());
+    } else if matches!(
+        params.agent.as_str(),
+        "claude" | "codex" | "cursor" | "copilot" | "antigravity"
+    ) {
+        cmd.arg("--scope").arg("user");
+    }
+
+    if let Some(ca) = &ca_path {
+        cmd.env("SSL_CERT_FILE", ca);
+    }
+
+    match cmd.spawn() {
+        Ok(mut child) => {
+            let deadline = Instant::now() + std::time::Duration::from_secs(25);
+            let status = loop {
+                match child.try_wait() {
+                    Ok(Some(st)) => break Some(st),
+                    Ok(None) if Instant::now() < deadline => {
+                        std::thread::sleep(std::time::Duration::from_millis(150));
+                    }
+                    _ => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break None;
+                    }
+                }
+            };
+            let output_text = fs::read_to_string(&log_path).unwrap_or_default();
+            let _ = fs::remove_file(&log_path);
+            let trimmed = output_text.trim().to_string();
+            let ok = status.map(|s| s.success()).unwrap_or(false);
+            let msg = if ok {
+                if trimmed.is_empty() { "완료".into() } else { trimmed }
+            } else if status.is_none() {
+                "훅 설치 시간이 초과되었습니다 (25초).".into()
+            } else if !trimmed.is_empty() {
+                trimmed
+            } else {
+                format!("configure.py 종료 코드 {:?}", status.and_then(|s| s.code()))
+            };
+            HookConfigureResponse {
+                ok,
+                message: msg,
+                hooks: scan_local_hooks(),
+            }
+        }
+        Err(e) => {
+            let _ = fs::remove_file(&log_path);
+            HookConfigureResponse {
+                ok: false,
+                message: format!("Python 실행 실패: {e}"),
+                hooks: scan_local_hooks(),
+            }
+        }
+    }
+}
+
 fn main() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     tauri::Builder::default()
@@ -487,7 +1124,11 @@ fn main() {
             detect_wazuh_identity,
             http_request,
             pg_test_connection,
-            pg_load_snapshot
+            pg_load_snapshot,
+            pg_load_devices,
+            pg_load_marks,
+            detect_local_hooks,
+            run_hook_configure
         ])
         .run(tauri::generate_context!())
         .expect("error while running WithHuman Enterprise");
