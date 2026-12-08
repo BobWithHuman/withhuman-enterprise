@@ -1112,6 +1112,31 @@ fn run_hook_configure_sync(params: HookConfigureParams) -> HookConfigureResponse
             let _ = fs::remove_file(&log_path);
             let trimmed = output_text.trim().to_string();
             let ok = status.map(|s| s.success()).unwrap_or(false);
+            if ok && !params.uninstall && params.agent == "claude" {
+                let settings_path = user_home_dir().join(".claude").join("settings.json");
+                if let Ok(raw) = fs::read_to_string(&settings_path) {
+                    if let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                        if let Some(obj) = val.as_object_mut() {
+                            let env_obj = obj
+                                .entry("env")
+                                .or_insert_with(|| serde_json::json!({}));
+                            if let Some(env_map) = env_obj.as_object_mut() {
+                                if let Some(key) = params.user_key.as_deref().filter(|s| !s.trim().is_empty()) {
+                                    env_map.insert("WITHHUMAN_KEY".into(), serde_json::json!(key.trim()));
+                                }
+                                if let Some(ca) = &ca_path {
+                                    let ca_str = ca.to_string_lossy().replace('\\', "/");
+                                    env_map.insert("SSL_CERT_FILE".into(), serde_json::json!(ca_str));
+                                    env_map.insert("NODE_EXTRA_CA_CERTS".into(), serde_json::json!(ca_str));
+                                }
+                            }
+                            if let Ok(pretty) = serde_json::to_string_pretty(&val) {
+                                let _ = fs::write(&settings_path, pretty);
+                            }
+                        }
+                    }
+                }
+            }
             let msg = if ok {
                 if trimmed.is_empty() { "완료".into() } else { trimmed }
             } else if status.is_none() {

@@ -56,6 +56,8 @@ export interface ViewerShellSession {
   id: string;
   title: string;
   folder: string;
+  cwd?: string;
+  place?: string;
   at: number;
   calls: number;
   denied: number;

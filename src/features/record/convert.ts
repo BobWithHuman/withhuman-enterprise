@@ -230,11 +230,15 @@ export function toViewerRecordData(s: SessionRecord, allVisible: SessionRecord[]
       own: false,
       sessions: allVisible.map((x) => {
         const cs = x.turns.flatMap((t) => t.calls);
+        const normFolder = (x.folder || "").replace(/\\/g, "/");
+        const shortPlace = normFolder.split("/").filter(Boolean).slice(-2).join("/") || x.folder || "기타";
         return {
           id: x.id,
           title: x.title,
-          // DBA sidebar groups by Department Tag -> Hostname, so top breadcrumb shows `Hostname / Task Title`
-          folder: isDba ? `${x.departmentTag}/${x.host}` : x.folder,
+          // DBA sidebar groups by Department Tag -> Hostname; Employee groups by each session's working directory (cwd)
+          folder: isDba ? `${x.departmentTag}/${x.host}` : shortPlace,
+          cwd: isDba ? `${x.departmentTag}/${x.host}` : normFolder,
+          place: isDba ? `${x.departmentTag} · ${x.host}` : shortPlace,
           at: x.lastSeenAt,
           calls: cs.length,
           denied: cs.filter((c) => c.verdict === "deny").length,
