@@ -1,0 +1,179 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+
+  --color-allow: var(--allow);
+  --color-review: var(--review);
+  --color-deny: var(--deny);
+  --color-catch: var(--catch);
+  --color-info: var(--info);
+  --color-read: var(--read);
+  --color-write: var(--write);
+  --color-send: var(--send);
+  --color-money: var(--money);
+}
+
+/* withhuman-console-proto Light Theme: warm paper & purple ink */
+:root {
+  --background: #f9f8f5;
+  --foreground: #2a1b49;
+  --card: #ffffff;
+  --card-foreground: #2a1b49;
+  --popover: #ffffff;
+  --popover-foreground: #2a1b49;
+  --primary: #714bd0;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f2fa;
+  --secondary-foreground: #3f2374;
+  --muted: #f4f2fa;
+  --muted-foreground: #7a7091;
+  --accent: #ebe8fc;
+  --accent-foreground: #542f9c;
+  --destructive: #d9435b;
+  --border: #e6e1f2;
+  --input: #dcd6ee;
+  --ring: #8a74f4;
+
+  --sidebar: #f4f2fa;
+  --sidebar-foreground: #3f2374;
+  --sidebar-primary: #714bd0;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e9e4fb;
+  --sidebar-accent-foreground: #3f2374;
+  --sidebar-border: #e6e1f2;
+
+  --allow: #1f9a64;
+  --review: #d98a06;
+  --deny: #e0436a;
+  --catch: #cd840e;
+  --info: #9e98ad;
+  --read: #4e8fd0;
+  --write: #8a74f4;
+  --send: #f47e3f;
+  --money: #e269a4;
+
+  /* Onboarding macOS dark surface */
+  --mac-bg: #1e1e1e;
+  --mac-card: #2a2a2a;
+  --mac-fg: #f5f5f7;
+  --mac-fg2: rgba(255, 255, 255, 0.56);
+  --mac-fg3: rgba(255, 255, 255, 0.26);
+  --mac-accent: #714bd0;
+  --mac-sel: rgba(113, 75, 208, 0.18);
+  --mac-selline: rgba(159, 148, 255, 0.55);
+  --mac-hover: rgba(255, 255, 255, 0.06);
+  --mac-line: rgba(255, 255, 255, 0.08);
+  --mac-field: #1c1c1c;
+  --mac-fieldline: rgba(255, 255, 255, 0.14);
+  --mac-shadow: 0 3px 16px rgba(0, 0, 0, 0.25), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+  color-scheme: light;
+}
+
+/* withhuman-console-proto Dark Theme: deep violet control room */
+.dark {
+  --background: #191226;
+  --foreground: #ebe8fc;
+  --card: #211735;
+  --card-foreground: #ebe8fc;
+  --popover: #2a1b49;
+  --popover-foreground: #f4f2fa;
+  --primary: #9f94ff;
+  --primary-foreground: #191226;
+  --secondary: #2a1b49;
+  --secondary-foreground: #ebe8fc;
+  --muted: #2a1b49;
+  --muted-foreground: #a69dc8;
+  --accent: #351f5e;
+  --accent-foreground: #f4f2fa;
+  --destructive: #f2708f;
+  --border: #33254f;
+  --input: #3f2c60;
+  --ring: #9f94ff;
+
+  --sidebar: #1d142d;
+  --sidebar-foreground: #e4dffb;
+  --sidebar-primary: #9f94ff;
+  --sidebar-primary-foreground: #191226;
+  --sidebar-accent: #2a1b49;
+  --sidebar-accent-foreground: #f4f2fa;
+  --sidebar-border: #2e2148;
+
+  --allow: #5abe89;
+  --review: #f5a847;
+  --deny: #f2708f;
+  --catch: #fdbd74;
+  --info: #8e86a8;
+  --read: #71a7e5;
+  --write: #a990f5;
+  --send: #fd975d;
+  --money: #f486b8;
+
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+  }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+.scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--foreground) 22%, transparent) transparent;
+}
+.tnum {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}

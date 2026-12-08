@@ -1,0 +1,25 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Rust / Tauri build artifacts
+src-tauri/target/
+
+# Local reference copy of core engine (separate repository)
+withhuman-core-1.0.11/
+
+# Secrets & certificates
+.env
+.env.*
+*.pem
+*.key
+*.crt
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
