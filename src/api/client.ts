@@ -308,24 +308,26 @@ class HttpBackendAdapter implements BackendAdapter {
       };
     }
 
-    // 4. Wazuh Manager reachability (if configured)
-    if (params.wazuhManagerUrl?.trim()) {
-      const wazuhBase = params.wazuhManagerUrl.trim().replace(/\/$/, "");
-      try {
-        const wRes = await this.nativeFetch(wazuhBase);
-        if (wRes.status === 0) {
-          return {
-            ok: false,
-            latencyMs: Math.round(performance.now() - start),
-            message: `Wazuh 매니저(${wazuhBase})에 연결할 수 없습니다.`,
-          };
+    // 4. Wazuh sync status via PostgreSQL edr_devices (Wazuh API 55000 is loopback-only on server)
+    let wazuhSummary = "Wazuh DB 동기화";
+    let wazuhStatus: ConnectionTestResult["wazuhStatus"] = "active";
+    if (invoke) {
+      const devRes = await invoke<{ ok: boolean; edr_active: number; edr_total: number }>(
+        "pg_load_devices",
+        {
+          params: {
+            db_url: params.dbUrl,
+            db_password: params.dbPassword,
+            ca_pem: caPem ?? null,
+          },
         }
-      } catch (e) {
-        return {
-          ok: false,
-          latencyMs: Math.round(performance.now() - start),
-          message: `Wazuh 매니저 연결 실패: ${e instanceof Error ? e.message : "도달 불가"}`,
-        };
+      ).catch(() => null);
+      if (devRes?.ok) {
+        wazuhSummary =
+          devRes.edr_total > 0
+            ? `Wazuh EDR ${devRes.edr_active}/${devRes.edr_total}`
+            : "Wazuh 동기화 대기";
+        wazuhStatus = devRes.edr_total > 0 ? "active" : "disconnected";
       }
     }
 
@@ -334,10 +336,10 @@ class HttpBackendAdapter implements BackendAdapter {
       ok: true,
       latencyMs,
       message: invoke
-        ? `PostgreSQL(세션 ${sessionsFound ?? 0}건) · Admin API · Wazuh 연결 확인`
-        : `엔진(${base.replace(/^https?:\/\//, "")}) · Admin API · Wazuh 연결 확인`,
+        ? `PostgreSQL(세션 ${sessionsFound ?? 0}건) · Admin API · ${wazuhSummary}`
+        : `엔진(${base.replace(/^https?:\/\//, "")}) · Admin API 연결 확인`,
       serverVersion: serverVersion ?? "withhuman-server",
-      wazuhStatus: "active",
+      wazuhStatus,
       sessionsFound,
     };
   }
@@ -928,7 +930,7 @@ class HttpBackendAdapter implements BackendAdapter {
       return supported.map((a) => ({
         kind: a.kind,
         name: a.name,
-        found: true,
+        found: false,
         perFolder: a.perFolder,
         perProfile: a.perProfile,
         installed: false,

@@ -261,7 +261,16 @@ export default function Onboarding({
       if (e instanceof ApiError) {
         setKeyError({ status: e.status, message: e.message });
       } else {
-        setKeyError({ status: 503, message: "서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요." });
+        const isTauri =
+          typeof (window as unknown as { __TAURI_INTERNALS__?: { invoke?: unknown } }).__TAURI_INTERNALS__?.invoke ===
+          "function";
+        const detail = e instanceof Error ? e.message : "네트워크 오류";
+        setKeyError({
+          status: 0,
+          message: isTauri
+            ? `서버 연결 실패: ${detail}`
+            : `브라우저 미리보기에서는 CORS/자체 CA로 연결할 수 없습니다. 데스크톱 앱(npm run app:run 또는 .exe)에서 실행하세요. (${detail})`,
+        });
       }
     } finally {
       setTesting(false);
@@ -1149,7 +1158,7 @@ export default function Onboarding({
                       setWazuhManagerUrl(v);
                       setTestResult(null);
                     }}
-                    placeholder="예: https://<서버IP>:55000 (선택)"
+                    placeholder="선택 · 서버 내부 127.0.0.1:55000 동기화 (비워도 됨)"
                   />
                 </div>
 

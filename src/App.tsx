@@ -6,6 +6,7 @@ import {
   Cpu,
   Database,
   Fingerprint,
+  KeyRound,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -24,12 +25,13 @@ import type { AppConfig, SessionRecord } from "@/api/types";
 import { clock, cn } from "@/lib/utils";
 import HooksPage from "@/features/hooks/HooksPage";
 import JevPage from "@/features/jev/JevPage";
+import KeysPage from "@/features/keys/KeysPage";
 import Onboarding from "@/features/onboarding/Onboarding";
 import RecordPage from "@/features/record/RecordPage";
 import DetectPage from "@/features/detect/DetectPage";
 import TopologyPage from "@/features/topology/TopologyPage";
 
-type DbaTab = "detect" | "sessions" | "topology" | "jev";
+type DbaTab = "detect" | "sessions" | "topology" | "keys" | "jev";
 type EmployeeTab = "sessions" | "hooks";
 type Theme = "light" | "dark";
 
@@ -47,6 +49,7 @@ const DBA_GROUPS: { name: string; tint: string; items: { id: DbaTab; label: stri
     tint: "var(--send)",
     items: [
       { id: "topology", label: "서버 · Wazuh", icon: Server },
+      { id: "keys", label: "키 관리", icon: KeyRound },
       { id: "jev", label: "Jev 엔진", icon: Cpu },
     ],
   },
@@ -444,6 +447,13 @@ export default function App() {
                   bookmarkedIds={bookmarkedIds}
                   onToggleBookmark={toggleBookmark}
                   onOpenSession={openSessionInDba}
+                />
+              )}
+              {dbaTab === "keys" && (
+                <KeysPage
+                  adapter={adapter}
+                  sourceLabel={config.engineApiUrl.replace(/^https?:\/\//, "")}
+                  demo={false}
                 />
               )}
               {dbaTab === "jev" && (
