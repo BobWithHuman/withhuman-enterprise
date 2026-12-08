@@ -58,8 +58,17 @@
      --jev-url http://127.0.0.1:<로컬Jev포트> --jev-model <모델명>
    ```
    > **참고**: 회사에 이미 공인/사내 인증서가 있으면 `--cert <cert.pem> --key <key.pem>`을 넘기면 자체 서명 CA 없이 바로 동작합니다.
+   > **폐쇄망**: 인터넷이 없으면 연결된 PC에서 `wazuh-manager_4.14.x-1_amd64.deb`를 받아 두고 `sudo ./install.sh --wazuh-package /경로/wazuh-manager_4.14.x-1_amd64.deb ...`로 설치합니다(서버에 curl, jq, gpg는 미리 깔려 있어야 합니다).
+   > **Admin API 허용 주소**: `/v1/admin/*`은 기본으로 서버 자신(loopback)에서만 열립니다. 보안담당자 PC 주소를 `--admin-from 10.0.0.5`(쉼표로 여러 개)로 넣거나 SSH 터널로 접속하세요. 관리자 호출은 `journalctl -u withhuman-server | grep withhuman::audit`로 확인합니다.
    > **업그레이드**: 새 버전을 받아 `sudo ./install.sh`만 다시 실행하면 기존 비밀번호·인증서·Wazuh 설정은 유지되고 바이너리만 교체·재시작됩니다.
-3. 설치가 끝나면 화면에 출력되는 **Collector 주소, PostgreSQL 주소, viewer 비밀번호, admin 토큰, CA 파일(`/etc/withhuman/tls/ca.pem`)**을 복사해 둡니다.
+3. 설치가 끝나면 화면에 출력되는 **Collector 주소, PostgreSQL 주소, viewer 비밀번호, admin 토큰, Wazuh 에이전트 등록 비밀번호, CA 파일(`/etc/withhuman/tls/ca.pem`)**을 복사해 둡니다. Wazuh 에이전트는 이 등록 비밀번호가 있어야 서버에 붙습니다:
+   ```bash
+   # Linux (Debian/Ubuntu)
+   WAZUH_MANAGER='<서버>' WAZUH_REGISTRATION_PASSWORD='<비밀번호>' apt-get install -y wazuh-agent=4.14.*
+   # Windows (관리자 cmd)
+   msiexec.exe /i wazuh-agent-4.14.x.msi /q WAZUH_MANAGER='<서버>' WAZUH_REGISTRATION_PASSWORD='<비밀번호>'
+   ```
+   서버 인증서는 `sudo ./install.sh --renew-cert`로 보관된 CA에서 다시 발급할 수 있고, PC에서 바꿀 것은 없습니다. CA는 서버 자신의 이름으로만 제한됩니다.
 4. 방화벽에서 **TCP `8080`, `15432`, `1514`, `1515`**만 열고, `55000`(Wazuh API) · `8081` · `8082` · `9000`은 닫아 둡니다.
 
 #### 방법 B: 소스에서 직접 Linux 서버 패키지 빌드하기
@@ -137,7 +146,7 @@ npm run app:dev
 
 1. **보안담당자(DBA) 온보딩**:
    - 역할에서 **보안담당자 (DBA)** 선택
-   - 서버 주소(`https://<서버>:8080`), DB 주소(`postgres://withhuman_viewer@<서버>:15432/withhuman?sslmode=require`), DB 비밀번호, Admin 토큰, (자체 서명 시 `파일 선택` 버튼으로 `ca.pem` 로드) 입력 → **연결 확인** 클릭
+   - 서버 주소(`https://<서버>:8080`), DB 주소(`postgres://withhuman_viewer@<서버>:15432/withhuman?sslmode=verify-full`), DB 비밀번호, Admin 토큰, (자체 서명 시 `파일 선택` 버튼으로 `ca.pem` 로드) 입력. 앱은 TLS가 안 되면 평문으로 붙지 않고 오류를 냅니다. 주소에 `&sslrootcert=<ca.pem 경로>`를 붙이면 그 CA만 믿고, 사내 CA가 OS에 깔려 있거나 자체 인증서를 쓰면 `&sslrootcert=system`을 붙입니다 → **연결 확인** 클릭
    - 진입 후 **키 관리** 탭에서 테스트할 직원 이메일(예: `me@company.com`)로 **사용자 키(`whk_…`) 발급** 후 복사
 2. **일반 직원 온보딩 & 훅 설치**:
    - 좌측 하단 **역할 · 온보딩 전환** → **일반 직원** 선택
@@ -211,7 +220,7 @@ curl -X POST "https://<서버>:8080/v1/admin/users/직원@회사.com/revoke" \
 |---|---|---|
 | **개인 사용자** | 로컬 자체 엔진 (`127.0.0.1:47380`) | 1/4 Jev(API 키 또는 로컬 Jev) → 2/4 에이전트·폴더 → 3/4 동작(`막기`/`지켜보기`/`기록만`) → 4/4 준비 |
 | **일반 직원** | 회사 서버 HTTP (`/v1/me/*`) | 서버 주소(`https://<서버>:8080`), `ca.pem`(파일 선택), 사용자 키(`whk_…`), 부서 태그(`개발`/`보안`/`운영`), 모드·에이전트·폴더 |
-| **보안담당자 (DBA)** | PostgreSQL 직접 조회 + `/v1/admin/*` | 서버 주소, `ca.pem`(파일 선택), DB 주소(`postgres://withhuman_viewer@<서버>:15432/withhuman?sslmode=require`), DB 비밀번호, Admin 토큰, Wazuh Manager 주소 |
+| **보안담당자 (DBA)** | PostgreSQL 직접 조회 + `/v1/admin/*` | 서버 주소, `ca.pem`(파일 선택), DB 주소(`postgres://withhuman_viewer@<서버>:15432/withhuman?sslmode=verify-full`), DB 비밀번호, Admin 토큰, Wazuh Manager 주소 |
 
 ---
 
