@@ -98,8 +98,8 @@ POSTGRESQL_VERSION="=16.16.0" GITHUB_TOKEN="<GitHub토큰>" \
 절대 경로 없이 프로젝트 루트에서 그대로 실행할 수 있습니다.
 
 ```bash
-git clone https://github.com/riksu12/withhuman_enterprise.git
-cd withhuman_enterprise
+git clone https://github.com/BobWithHuman/withhuman-enterprise.git
+cd withhuman-enterprise
 npm install
 ```
 
