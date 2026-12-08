@@ -19,6 +19,7 @@ export default function HooksPage({
   const [folderDrafts, setFolderDrafts] = useState<Record<string, string>>(config.agentFolders ?? {});
   const [savedKind, setSavedKind] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [hookError, setHookError] = useState<string | null>(null);
   const [serverPingMs, setServerPingMs] = useState<number>(14);
 
   useEffect(() => {
@@ -40,50 +41,71 @@ export default function HooksPage({
 
   const toggleInstall = async (a: LocalHookAgent) => {
     setBusy(a.kind);
-    const folder = (folderDrafts[a.kind] ?? "").trim() || null;
-    const next = await adapter.updateLocalHook(
-      a.kind,
-      { installed: !a.installed, mode: config.serverMode, folder },
-      config.serverUrl,
-      config.userKey
-    );
-    setAgents(next);
-    setBusy(null);
+    setHookError(null);
+    try {
+      const folder = (folderDrafts[a.kind] ?? "").trim() || null;
+      const next = await adapter.updateLocalHook(
+        a.kind,
+        { installed: !a.installed, mode: config.serverMode, folder },
+        config.serverUrl,
+        config.userKey
+      );
+      setAgents(next);
+    } catch (e) {
+      setHookError(`${a.name}: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(null);
+    }
   };
 
   const saveFolder = async (a: LocalHookAgent) => {
     setBusy(`folder-${a.kind}`);
-    const folder = (folderDrafts[a.kind] ?? "").trim();
-    const next = await adapter.updateLocalHook(
-      a.kind,
-      { folder: folder || null },
-      config.serverUrl,
-      config.userKey
-    );
-    setAgents(next);
-    const nextFolders = { ...(config.agentFolders ?? {}) };
-    if (folder) nextFolders[a.kind] = folder;
-    else delete nextFolders[a.kind];
-    onUpdateConfig?.({ ...config, agentFolders: nextFolders });
-    setSavedKind(a.kind);
-    setTimeout(() => setSavedKind((cur) => (cur === a.kind ? null : cur)), 1500);
-    setBusy(null);
+    setHookError(null);
+    try {
+      const folder = (folderDrafts[a.kind] ?? "").trim();
+      const next = await adapter.updateLocalHook(
+        a.kind,
+        { installed: true, mode: config.serverMode, folder: folder || null },
+        config.serverUrl,
+        config.userKey
+      );
+      setAgents(next);
+      const nextFolders = { ...(config.agentFolders ?? {}) };
+      if (folder) nextFolders[a.kind] = folder;
+      else delete nextFolders[a.kind];
+      onUpdateConfig?.({ ...config, agentFolders: nextFolders });
+      setSavedKind(a.kind);
+      setTimeout(() => setSavedKind((cur) => (cur === a.kind ? null : cur)), 1500);
+    } catch (e) {
+      setHookError(`${a.name} 폴더 적용 실패: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(null);
+    }
   };
 
   const changeMode = async (mode: EngineMode) => {
     setBusy("mode");
-    await adapter.setEngineMode(mode);
-    onUpdateConfig?.({ ...config, serverMode: mode });
-    const next = await adapter.getLocalHooks();
-    setAgents(next);
-    setBusy(null);
+    try {
+      await adapter.setEngineMode(mode);
+      onUpdateConfig?.({ ...config, serverMode: mode });
+      const next = await adapter.getLocalHooks();
+      setAgents(next);
+    } finally {
+      setBusy(null);
+    }
   };
 
   const installAll = async () => {
     setBusy("all");
-    const next = await adapter.installAllLocalHooks(config.serverMode, config.serverUrl, config.userKey);
-    setAgents(next);
-    setBusy(null);
+    setHookError(null);
+    try {
+      const next = await adapter.installAllLocalHooks(config.serverMode, config.serverUrl, config.userKey);
+      setAgents(next);
+    } catch (e) {
+      setHookError(`일괄 설치 실패: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(null);
+    }
   };
 
   const pingServer = async () => {
@@ -123,6 +145,11 @@ export default function HooksPage({
 
       <div className="scroll flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6">
         <div className="mx-auto flex w-full max-w-[780px] flex-col gap-4">
+          {hookError && (
+            <div className="rounded-lg border border-deny/30 bg-deny/10 px-3.5 py-2.5 text-[12.5px] font-medium text-deny">
+              {hookError}
+            </div>
+          )}
           {/* Endpoint identity & mode summary */}
           <Panel
             title={

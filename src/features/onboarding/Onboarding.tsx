@@ -160,40 +160,38 @@ export default function Onboarding({
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
 
   const adapter = getBackendAdapter(
-    connectionMode === "live"
-      ? role === "dba"
-        ? {
-            role: "dba",
-            serverUrl,
-            dbUrl,
-            dbUser,
-            dbName,
-            dbPassword,
-            adminToken,
-            caCertPath: caCertPath || undefined,
-            caCertPem: caCertPem || undefined,
-            engineApiUrl: serverUrl,
-            wazuhManagerUrl,
-            actorName: "DBA-김보안",
-            connectionMode: "live",
-          }
-        : {
-            role: "employee",
-            serverUrl,
-            userKey,
-            caCertPath: caCertPath || undefined,
-            caCertPem: caCertPem || undefined,
-            wazuhClientId: "",
-            wazuhAgentName: "",
-            employeeName: "",
-            employeeEmail: "",
-            department: "",
-            departmentTag,
-            serverMode: "enforce",
-            selectedAgents: [],
-            connectionMode: "live",
-          }
-      : null
+    role === "dba"
+      ? {
+          role: "dba",
+          serverUrl,
+          dbUrl,
+          dbUser,
+          dbName,
+          dbPassword,
+          adminToken,
+          caCertPath: caCertPath || undefined,
+          caCertPem: caCertPem || undefined,
+          engineApiUrl: serverUrl,
+          wazuhManagerUrl,
+          actorName: "보안담당자",
+          connectionMode: "live",
+        }
+      : {
+          role: "employee",
+          serverUrl,
+          userKey,
+          caCertPath: caCertPath || undefined,
+          caCertPem: caCertPem || undefined,
+          wazuhClientId: "",
+          wazuhAgentName: "",
+          employeeName: "",
+          employeeEmail: "",
+          department: "",
+          departmentTag,
+          serverMode: "enforce",
+          selectedAgents: [],
+          connectionMode: "live",
+        }
   );
 
   useEffect(() => {
@@ -378,7 +376,7 @@ export default function Onboarding({
       caCertPem: caCertPem || undefined,
       engineApiUrl: serverUrl.trim(),
       wazuhManagerUrl: wazuhManagerUrl.trim(),
-      actorName: "DBA-김보안",
+      actorName: "보안담당자",
       connectionMode,
     });
   };

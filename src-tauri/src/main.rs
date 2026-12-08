@@ -24,10 +24,30 @@ fn resolve_ca_pem(provided: Option<&str>) -> Option<String> {
 }
 
 fn silent_command(program: &str) -> std::process::Command {
+    #[allow(unused_mut)]
     let mut cmd = std::process::Command::new(program);
     #[cfg(target_os = "windows")]
     {
         cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(appdir) = std::env::var_os("APPDIR") {
+        let appdir = PathBuf::from(appdir);
+        for name in ["LD_LIBRARY_PATH", "PATH", "XDG_DATA_DIRS", "GSETTINGS_SCHEMA_DIR"] {
+            if let Some(val) = std::env::var_os(name) {
+                let kept: Vec<PathBuf> = std::env::split_paths(&val)
+                    .filter(|p| !p.starts_with(&appdir))
+                    .collect();
+                if kept.is_empty() {
+                    cmd.env_remove(name);
+                } else if let Ok(joined) = std::env::join_paths(kept) {
+                    cmd.env(name, joined);
+                }
+            }
+        }
+        for name in ["PYTHONHOME", "PYTHONPATH"] {
+            cmd.env_remove(name);
+        }
     }
     cmd
 }
@@ -516,13 +536,22 @@ async fn pg_load_snapshot(params: PgConnectParams) -> PgSnapshotResponse {
     let mut calls = Vec::new();
     if let Ok(rows) = client
         .query(
-            "SELECT session_id, seq, COALESCE(client_id, 'unknown'), COALESCE(observed_at, 0),
-                    COALESCE(event_name, 'Tool'), COALESCE(intent, event_name, '호출'),
-                    COALESCE(payload_json, ''), COALESCE(LOWER(decision), 'allow'),
+            "SELECT session_id, seq, COALESCE(client_id, 'unknown'), COALESCE(decided_at, observed_at, 0),
+                    COALESCE(substring(payload_json from '\"tool_name\":\"((?:[^\"\\\\]|\\\\.)*)\"'), event_name, 'Tool'),
+                    COALESCE(decision_reason, intent, event_name, '호출'),
+                    COALESCE(
+                      substring(payload_json from '\"command\":\"((?:[^\"\\\\]|\\\\.)*)\"'),
+                      substring(payload_json from '\"file_path\":\"((?:[^\"\\\\]|\\\\.)*)\"'),
+                      substring(payload_json from '\"url\":\"((?:[^\"\\\\]|\\\\.)*)\"'),
+                      substring(payload_json from '\"pattern\":\"((?:[^\"\\\\]|\\\\.)*)\"'),
+                      payload_json,
+                      ''
+                    ),
+                    COALESCE(LOWER(decision), 'allow'),
                     COALESCE(decision_mode, 'enforce'), COALESCE(decision_rule, '')
              FROM nodes
              WHERE kind = 'Call'
-             ORDER BY observed_at DESC NULLS LAST
+             ORDER BY COALESCE(decided_at, observed_at) DESC NULLS LAST
              LIMIT 400",
             &[],
         )
@@ -860,7 +889,7 @@ fn scan_local_hooks() -> Vec<LocalHookStatus> {
             "GitHub Copilot",
             "copilot",
             home.join(".copilot"),
-            home.join(".copilot").join("hooks").join("withhuman.json"),
+            home.join(".copilot").join("hooks").join("withhuman-copilot.json"),
             true,
             false,
         ),
@@ -869,7 +898,7 @@ fn scan_local_hooks() -> Vec<LocalHookStatus> {
             "Antigravity",
             "antigravity",
             home.join(".gemini"),
-            home.join(".gemini").join("antigravity").join("hooks.json"),
+            home.join(".gemini").join("config").join("hooks.json"),
             false,
             false,
         ),
@@ -887,7 +916,7 @@ fn scan_local_hooks() -> Vec<LocalHookStatus> {
             "OpenClaw",
             "openclaw",
             home.join(".openclaw"),
-            home.join(".openclaw").join("withhuman"),
+            home.join(".openclaw").join("withhuman-setup"),
             false,
             true,
         ),
@@ -1030,8 +1059,6 @@ fn run_hook_configure_sync(params: HookConfigureParams) -> HookConfigureResponse
     cmd.arg(&script)
         .arg("--agent")
         .arg(&params.agent)
-        .arg("--server")
-        .arg(params.server_url.trim())
         .arg("--no-persist")
         .stdin(std::process::Stdio::null());
 
@@ -1043,12 +1070,6 @@ fn run_hook_configure_sync(params: HookConfigureParams) -> HookConfigureResponse
             .stderr(std::process::Stdio::null());
     }
 
-    if params.uninstall {
-        cmd.arg("--uninstall");
-    } else if let Some(key) = params.user_key.as_deref().filter(|s| !s.trim().is_empty()) {
-        cmd.arg("--key").arg(key.trim());
-    }
-
     if let Some(folder) = params.folder.as_deref().filter(|s| !s.trim().is_empty()) {
         cmd.arg("--project").arg(folder.trim());
     } else if matches!(
@@ -1056,6 +1077,15 @@ fn run_hook_configure_sync(params: HookConfigureParams) -> HookConfigureResponse
         "claude" | "codex" | "cursor" | "copilot" | "antigravity"
     ) {
         cmd.arg("--scope").arg("user");
+    }
+
+    if params.uninstall {
+        cmd.arg("--uninstall");
+    } else {
+        cmd.arg("--server").arg(params.server_url.trim());
+        if let Some(key) = params.user_key.as_deref().filter(|s| !s.trim().is_empty()) {
+            cmd.arg("--key").arg(key.trim());
+        }
     }
 
     if let Some(ca) = &ca_path {
