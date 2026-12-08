@@ -87,8 +87,8 @@ function useClock() {
 const z = (n: number) => String(n).padStart(2, "0");
 
 export default function App() {
-  const [config, setConfig] = useState<AppConfig | null>(null);
-  const [showOnboarding, setShowOnboarding] = useState(true);
+  const [config, setConfig] = useState<AppConfig | null>(() => loadSavedConfig());
+  const [showOnboarding, setShowOnboarding] = useState(false);
   const [dbaTab, setDbaTab] = useState<DbaTab>("detect");
   const [empTab, setEmpTab] = useState<EmployeeTab>("sessions");
   const [jumpSessionId, setJumpSessionId] = useState<string | null>(null);
