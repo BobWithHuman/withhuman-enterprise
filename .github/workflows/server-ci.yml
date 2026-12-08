@@ -167,8 +167,13 @@ jobs:
             withhuman-server-linux-x86_64.tar.gz.sha256 --clobber
 
   app:
-    name: Enterprise app
-    runs-on: ubuntu-22.04
+    name: Enterprise app (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS checks that the app compiles and its tests pass there too.
+        os: [ubuntu-22.04, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -182,6 +187,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install Linux WebKit dependencies
+        if: runner.os == 'Linux'
         run: |
           set -euo pipefail
           sudo apt-get update
