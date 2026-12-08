@@ -67,7 +67,7 @@ flowchart LR
 
 [작업 순서]
 1. `.sha256` 파일로 검증하고 새 폴더를 만들어 그 안에 압축을 풉니다(하위 폴더 없이 풀립니다). 실제 설치 전에 `sudo ./install.sh --dry-run`으로 변경 경로를 먼저 확인합니다.
-2. 위 환경 정보에 맞춰 `sudo ./install.sh`를 실행합니다. TLS 검증 비활성화 옵션은 쓰지 않습니다. 관리 API(`/v1/admin/*`)는 기본으로 서버 자신에서만 열리므로, 보안담당자 PC 주소를 `--admin-from 10.0.0.5`(쉼표로 여러 개)로 넣거나 SSH 터널을 씁니다. 관리자 호출 기록은 `sudo journalctl -u withhuman-server | grep withhuman::audit`로 봅니다.
+2. 위 환경 정보에 맞춰 `sudo ./install.sh`를 실행합니다. TLS 검증 비활성화 옵션은 쓰지 않습니다. 관리 API(`/v1/admin/*`)를 특정 주소에서만 쓰게 하려면 `--admin-from 10.0.0.5`(쉼표로 여러 개)를 붙입니다. 관리자 호출 기록은 `sudo journalctl -u withhuman-server | grep withhuman::audit`로 봅니다.
 3. 별도 GPU 서버 사내 CA(`JEV_CA_CERT`)나 기존 사내 Wazuh 설정(`WITHHUMAN_WAZUH_*`)이 있으면 `/etc/withhuman/server.env`에 추가한 뒤 `sudo systemctl restart withhuman-server`로 재시작합니다.
 4. 설치가 끝나면 아래 4가지를 확인해 결과를 요약합니다.
    - `systemctl is-active withhuman-server` (신규 Wazuh 설치 시 `wazuh-manager` 포함)
@@ -219,21 +219,23 @@ sudo ./install.sh --with-wazuh \
 
 - Collector 주소: `https://<서버이름>:8080`
 - PostgreSQL 주소: 자체 CA면 `postgres://withhuman_viewer@<서버이름>:15432/withhuman?sslmode=verify-full&sslrootcert=<ca.pem 경로>`, 자체 인증서나 OS에 깔린 사내 CA면 `...?sslmode=verify-full&sslrootcert=system`
-- Wazuh 에이전트 등록 비밀번호: 에이전트를 서버에 붙일 때 필요합니다.
+- Wazuh 에이전트 등록 비밀번호: `--wazuh-enroll-password`로 설치했을 때만 출력됩니다. 에이전트를 붙일 때 씁니다.
 - `WITHHUMAN_VIEWER_PASSWORD`: 보안담당자 앱 DB 로그인 비밀번호
 - `WITHHUMAN_ADMIN_TOKEN`: 보안담당자 앱 관리 API(`/v1/admin/*`) 토큰
 - `/etc/withhuman/tls/ca.pem`: 자체 CA 자동 발급 시 생성되는 공개 CA 인증서
 
-Wazuh 에이전트는 설치할 때 등록 비밀번호를 함께 넘깁니다.
+Wazuh 에이전트는 서버 이름만 넘겨 설치합니다.
 
 ```bash
 # Linux (Debian/Ubuntu)
-sudo WAZUH_MANAGER='<서버>' WAZUH_REGISTRATION_PASSWORD='<비밀번호>' apt-get install -y wazuh-agent=4.14.*
+sudo WAZUH_MANAGER='<서버>' apt-get install -y wazuh-agent=4.14.*
 ```
 ```powershell
 # Windows (관리자 PowerShell)
-msiexec.exe /i wazuh-agent-4.14.x.msi /q WAZUH_MANAGER='<서버>' WAZUH_REGISTRATION_PASSWORD='<비밀번호>'
+msiexec.exe /i wazuh-agent-4.14.x.msi /q WAZUH_MANAGER='<서버>'
 ```
+
+서버를 `--wazuh-enroll-password`로 설치했다면 `WAZUH_REGISTRATION_PASSWORD='<비밀번호>'`를 `WAZUH_MANAGER` 뒤에 덧붙입니다.
 
 로컬 모델의 첫 추론이나 대형 모델 응답이 3초를 넘길 수 있다면 `/etc/withhuman/server.env`에서 타임아웃을 넉넉히 잡은 뒤 재시작합니다(최대 10000ms).
 

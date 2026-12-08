@@ -53,17 +53,16 @@ cd withhuman-server
 ```bash
 # 자체 CA + Wazuh 매니저 + TypeSafe Jev
 sudo ./install.sh --with-wazuh --public-name wh-server.corp.internal \
-  --admin-from 10.0.0.5 --jev-key <TYPESAFE_API_KEY>
+  --jev-key <TYPESAFE_API_KEY>
 
 # 자체 CA + Wazuh 매니저 + 같은 서버의 로컬 GPU Jev
 sudo ./install.sh --with-wazuh --public-name 10.20.30.40 \
-  --admin-from 10.0.0.0/24 \
   --jev-url http://127.0.0.1:11435 --jev-model winnow:e4b
 
 # 사내 PKI 인증서 + 기존 사내 Wazuh 사용(--with-wazuh 없음)
 sudo ./install.sh --public-name wh-server.corp.internal \
   --cert /path/to/server.crt --key /path/to/server.key \
-  --admin-from 10.0.0.5,10.0.0.6 --jev-key <TYPESAFE_API_KEY>
+  --jev-key <TYPESAFE_API_KEY>
 ```
 
 | 옵션 | 뜻 |
@@ -72,11 +71,10 @@ sudo ./install.sh --public-name wh-server.corp.internal \
 | `--cert <PEM>` / `--key <PEM>` | 사내 PKI·공인 인증서를 씁니다. 둘은 같이 넘깁니다. 이때는 PC에 `ca.pem`을 따로 깔 필요가 없습니다. |
 | `--with-wazuh` | 같은 서버에 Wazuh 4.14 매니저를 설치하고 엔진과 연결합니다. |
 | `--wazuh-package <deb>` | 인터넷 없이 로컬 `.deb`로 Wazuh 매니저를 설치합니다([1-6](#1-6-폐쇄망-설치)). `--with-wazuh`를 포함합니다. |
-| `--admin-from <IP/CIDR 목록>` | 관리 API(`/v1/admin/*`)를 열어 줄 주소. 쉼표로 여러 개 적습니다. 빼면 서버 자신(loopback)만 쓸 수 있습니다. |
+| `--wazuh-enroll-password` | Wazuh 에이전트가 등록할 때 비밀번호를 요구하게 합니다. `--with-wazuh`를 포함합니다. |
+| `--admin-from <IP/CIDR 목록>` | 관리 API(`/v1/admin/*`)를 쉼표로 적은 주소에서만 쓰게 제한할 때 붙입니다. 빼면 admin 토큰만으로 어디서나 씁니다. |
 | `--renew-cert` | 보관된 CA로 서버 인증서를 다시 발급합니다([1-7](#1-7-업그레이드와-인증서-갱신)). |
 | `--jev-url` / `--jev-model` / `--jev-key` | Jev 주소, 모델, 키. `--jev-url`은 `https://` 주소이거나 이 서버의 루프백(`http://127.0.0.1:...`)이어야 합니다. |
-
-`--admin-from`에는 **보안담당자 PC 주소를 반드시 넣습니다.** 넣지 않으면 보안담당자 앱의 키 발급, Jev 전환 같은 관리 기능이 막힙니다. 목록에 넣을 수 없는 PC라면 SSH 터널로 서버를 거쳐 접속합니다.
 
 기존 사내 Wazuh 연동, 별도 GPU 서버의 사내 CA(`JEV_CA_CERT`), Jev 타임아웃 같은 설정은 [가이드 5단계](docs/mentor-deployment-guide.md#5-단계별-설치-절차)를 봅니다.
 
@@ -90,7 +88,7 @@ sudo ./install.sh --public-name wh-server.corp.internal \
 | 보안담당자 DB 주소 (아래) | - | 보안담당자 |
 | viewer 비밀번호 (비밀) | `/etc/withhuman/server.env` (`WITHHUMAN_VIEWER_PASSWORD`, 권한 `0600`) | 보안담당자 |
 | admin 토큰 (비밀) | `/etc/withhuman/server.env` (`WITHHUMAN_ADMIN_TOKEN`) | 보안담당자 |
-| Wazuh 에이전트 등록 비밀번호 (비밀, `--with-wazuh`일 때) | `/var/ossec/etc/authd.pass` | 에이전트를 배포하는 담당자 |
+| Wazuh 에이전트 등록 비밀번호 (비밀, `--wazuh-enroll-password`일 때) | `/var/ossec/etc/authd.pass` | 에이전트를 배포하는 담당자 |
 | CA 파일 (자체 CA일 때) | `/etc/withhuman/tls/ca.pem` | 보안담당자, 직원 PC 배포 |
 
 보안담당자 앱에는 DB 주소를 이 형태로 넣습니다.
@@ -119,7 +117,7 @@ postgres://withhuman_viewer@<서버 이름>:15432/withhuman?sslmode=verify-full&
 
 ```bash
 sudo ./install.sh --wazuh-package /path/to/wazuh-manager_4.14.x-1_amd64.deb \
-  --public-name wh-server.corp.internal --admin-from 10.0.0.5 \
+  --public-name wh-server.corp.internal \
   --jev-url http://127.0.0.1:11435 --jev-model winnow:e4b
 ```
 
@@ -213,7 +211,8 @@ IT팀이 배포한 서명된 앱을 씁니다([1-9](#1-9-앱-빌드서명사내-
 - 서버 주소 `https://<서버 이름>:8080`
 - viewer 비밀번호, admin 토큰
 - 자체 CA 환경이면 `ca.pem`
-- 내 PC 주소가 `--admin-from`에 들어갔는지 확인. 빠져 있으면 관리 기능이 막히니 서버 담당자에게 추가를 요청하거나 SSH 터널을 씁니다.
+
+Mac에서는 앱이 macOS용으로 서명되어 있지 않으니 처음 열 때 앱을 오른쪽 클릭하고 **열기**를 눌러 허용합니다.
 
 ### 2-2. 온보딩: 보안담당자
 
@@ -311,17 +310,19 @@ sudo cp ca.pem /usr/local/share/ca-certificates/withhuman-ca.crt && sudo update-
 
 Claude Code는 Node.js가 OS 인증서 저장소를 읽지 않으므로 환경변수 `NODE_EXTRA_CA_CERTS=<ca.pem 경로>`도 같이 배포합니다.
 
-**Wazuh 에이전트** (`--with-wazuh`로 설치했을 때): 설치 때 받은 등록 비밀번호를 `WAZUH_REGISTRATION_PASSWORD`로 넘깁니다. 비밀번호 없이는 서버에 붙지 않습니다.
+**Wazuh 에이전트** (`--with-wazuh`로 설치했을 때): 서버 이름만 넘기면 됩니다.
 
 ```bash
 # Linux (Debian/Ubuntu)
-sudo WAZUH_MANAGER='<서버 이름>' WAZUH_REGISTRATION_PASSWORD='<등록 비밀번호>' apt-get install -y wazuh-agent=4.14.*
+sudo WAZUH_MANAGER='<서버 이름>' apt-get install -y wazuh-agent=4.14.*
 ```
 
 ```powershell
 # Windows (관리자 PowerShell)
-msiexec.exe /i wazuh-agent-4.14.x.msi /q WAZUH_MANAGER='<서버 이름>' WAZUH_REGISTRATION_PASSWORD='<등록 비밀번호>'
+msiexec.exe /i wazuh-agent-4.14.x.msi /q WAZUH_MANAGER='<서버 이름>'
 ```
+
+서버를 `--wazuh-enroll-password`로 설치했다면 두 명령 모두 `WAZUH_REGISTRATION_PASSWORD='<등록 비밀번호>'`를 `WAZUH_MANAGER` 뒤에 덧붙입니다.
 
 기존 사내 Wazuh를 쓰는 회사라면 이미 깔린 에이전트를 그대로 둡니다.
 
@@ -331,7 +332,7 @@ msiexec.exe /i wazuh-agent-4.14.x.msi /q WAZUH_MANAGER='<서버 이름>' WAZUH_R
 
 ### 3-1. 시작 방법
 
-- **보통은** IT팀이 사내 배포 도구로 깔아 준 앱을 씁니다. 공개 exe는 서명이 없어 회사 PC에서 막히니 직접 받지 않습니다.
+- **보통은** IT팀이 사내 배포 도구로 깔아 준 앱을 씁니다. 공개 exe는 서명이 없어 회사 PC에서 막히니 직접 받지 않습니다. Mac에서는 앱이 macOS용으로 서명되어 있지 않으니 처음 열 때 앱을 오른쪽 클릭하고 **열기**를 눌러 허용합니다.
 - **앱이 아직 없다면** 보안팀이 준 파일럿 스크립트로 훅만 먼저 깔 수 있습니다. 기록은 이때부터 서버에 쌓입니다. 하지만 **자기 기록을 보려면 앱이 있어야 합니다.** 앱이 오면 같은 키로 온보딩하면 됩니다.
 
 훅만 먼저 까는 예시입니다. 스크립트는 `withhuman-core`의 `deploy/client/`에 있으며 Python 3.8 이상이 필요합니다. 자세한 방법은 [가이드 5단계](docs/mentor-deployment-guide.md#5단계-파일럿-직원-pc에-스크립트로-에이전트-배포하기)를 봅니다.
@@ -415,8 +416,8 @@ npm run app:dev
 
 | 증상 | 확인할 것 |
 |---|---|
-| 보안담당자 **연결 확인**에서 Admin API 오류 | 보안담당자 PC 주소가 `--admin-from`에 들어 있는지, admin 토큰이 맞는지 확인합니다. 거부된 호출도 `journalctl -u withhuman-server \| grep withhuman::audit`에 남습니다. |
+| 보안담당자 **연결 확인**에서 Admin API 오류 | admin 토큰이 맞는지, `--admin-from`으로 제한했다면 내 PC 주소가 들어 있는지 확인합니다. 거부된 호출도 `journalctl -u withhuman-server \| grep withhuman::audit`에 남습니다. |
 | PostgreSQL TLS 연결 실패: CA를 믿지 않음 | DB 주소 끝에 `&sslrootcert=<ca.pem 경로>`를 붙이거나 CA 인증서 칸에 `ca.pem`을 불러옵니다. |
 | PostgreSQL TLS 연결 실패: 인증서가 이 주소를 위한 것이 아님 | DB 주소의 서버 이름을 `--public-name`과 같게 맞춥니다. |
 | 설치 직후 서버가 60초 안에 뜨지 않음 | `sudo journalctl -u withhuman-server`로 원인을 봅니다. |
-| 서버 · Wazuh 탭에 기기가 안 보임 | 직원 PC에서 1514/1515 포트가 열려 있는지, 에이전트에 등록 비밀번호를 넘겼는지 확인합니다. |
+| 서버 · Wazuh 탭에 기기가 안 보임 | 직원 PC에서 1514/1515 포트가 열려 있는지 확인합니다. `--wazuh-enroll-password`를 썼다면 에이전트에 등록 비밀번호를 넘겼는지도 봅니다. |
