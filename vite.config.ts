@@ -10,6 +10,9 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  optimizeDeps: {
+    entries: ["index.html"],
+  },
   server: {
     watch: {
       ignored: ["**/src-tauri/**", "**/withhuman-core-1.0.11/**"],

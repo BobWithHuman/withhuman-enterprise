@@ -5,15 +5,11 @@ import {
   ChevronUp,
   Database,
   Fingerprint,
-  Inbox,
-  KeyRound,
-  Laptop,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
   RotateCcw,
   Route,
-  Send,
   Server,
   Shield,
   ShieldAlert,
@@ -29,24 +25,13 @@ import HooksPage from "@/features/hooks/HooksPage";
 import Onboarding from "@/features/onboarding/Onboarding";
 import RecordPage from "@/features/record/RecordPage";
 import DetectPage from "@/features/detect/DetectPage";
-import InventoryPage from "@/features/inventory/InventoryPage";
-import SecretsPage from "@/features/secrets/SecretsPage";
 import TopologyPage from "@/features/topology/TopologyPage";
-import KeysPage from "@/features/keys/KeysPage";
-import EmployeeRequestsPage from "@/features/requests/EmployeeRequestsPage";
-import DbaRequestsPage from "@/features/requests/DbaRequestsPage";
 
-type DbaTab = "detect" | "inventory" | "secrets" | "sessions" | "keys" | "requests" | "topology";
-type EmployeeTab = "sessions" | "hooks" | "requests";
+type DbaTab = "detect" | "sessions" | "topology";
+type EmployeeTab = "sessions" | "hooks";
 type Theme = "light" | "dark";
 
-/**
- * Extended enterprise modules (inventory, secrets, keys, requests) are kept intact in `src/features/*`
- * for future PRs and temporarily hidden from the navigation rail for the core/viewer PR scope.
- */
-const SHOW_EXTENDED_MODULES = false;
-
-const DBA_GROUPS: { name: string; tint: string; items: { id: DbaTab; label: string; icon: LucideIcon; extended?: boolean }[] }[] = [
+const DBA_GROUPS: { name: string; tint: string; items: { id: DbaTab; label: string; icon: LucideIcon }[] }[] = [
   {
     name: "모니터링",
     tint: "var(--write)",
@@ -56,21 +41,9 @@ const DBA_GROUPS: { name: string; tint: string; items: { id: DbaTab; label: stri
     ],
   },
   {
-    name: "자산",
-    tint: "var(--allow)",
-    items: [
-      { id: "inventory", label: "자산 인벤토리", icon: Laptop, extended: true },
-      { id: "secrets", label: "민감 정보", icon: KeyRound, extended: true },
-    ],
-  },
-  {
     name: "인프라 · 관리",
     tint: "var(--send)",
-    items: [
-      { id: "keys", label: "키 관리", icon: KeyRound, extended: true },
-      { id: "requests", label: "문의", icon: Inbox, extended: true },
-      { id: "topology", label: "서버 · Wazuh", icon: Server },
-    ],
+    items: [{ id: "topology", label: "서버 · Wazuh", icon: Server }],
   },
 ];
 
@@ -121,7 +94,6 @@ export default function App() {
   const [showRail, setShowRail] = useState<boolean>(true);
   const [blockedSessions, setBlockedSessions] = useState<{ sessionId: string; host: string; title: string; employeeName: string; at: number }[]>([]);
   const [blockedIdx, setBlockedIdx] = useState(0);
-  const [pendingRequests, setPendingRequests] = useState(0);
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem("wh-bookmarked-sessions");
@@ -161,7 +133,7 @@ export default function App() {
   useEffect(() => {
     if (!config || config.role !== "dba") return;
     const load = () => {
-      Promise.all([adapter.getCalls(), adapter.getSessions(), adapter.getRequests()]).then(([allCalls, allSessions, reqs]) => {
+      Promise.all([adapter.getCalls(), adapter.getSessions()]).then(([allCalls, allSessions]) => {
         const sMap = new Map<string, SessionRecord>(allSessions.map((s) => [s.id, s]));
         const latestBySession = new Map<string, { sessionId: string; host: string; title: string; employeeName: string; at: number }>();
         for (const c of allCalls) {
@@ -180,7 +152,6 @@ export default function App() {
         }
         const sorted = [...latestBySession.values()].sort((a, b) => b.at - a.at);
         setBlockedSessions(sorted);
-        setPendingRequests(reqs.filter((r) => r.status === "pending").length);
       });
     };
     load();
@@ -223,10 +194,6 @@ export default function App() {
   const isPersonal = config.role === "personal";
   const demo = config.connectionMode === "demo";
   const currentBlocked = blockedSessions.length > 0 ? blockedSessions[blockedIdx % blockedSessions.length] : null;
-  const visibleDbaGroups = DBA_GROUPS.map((g) => ({
-    ...g,
-    items: g.items.filter((item) => SHOW_EXTENDED_MODULES || !item.extended),
-  })).filter((g) => g.items.length > 0);
 
   return (
     <div className="flex h-screen overflow-hidden bg-background text-foreground">
@@ -240,7 +207,7 @@ export default function App() {
 
         <div className="scroll flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-3">
           {isDba ? (
-            visibleDbaGroups.map((g) => (
+            DBA_GROUPS.map((g) => (
               <div key={g.name} className="flex flex-col gap-0.5">
                 <span className="px-3 pb-1 text-[11.5px] font-semibold text-muted-foreground">{g.name}</span>
                 {g.items.map(({ id, label, icon: Icon }) => {
@@ -259,11 +226,6 @@ export default function App() {
                     >
                       <Icon className="size-[15px]" style={on ? undefined : { color: g.tint }} strokeWidth={on ? 2.2 : 1.8} />
                       <span className="flex-1">{label}</span>
-                      {id === "requests" && pendingRequests > 0 && (
-                        <span className={cn("tnum rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold", on ? "bg-white/25 text-white" : "bg-review/20 text-review")}>
-                          {pendingRequests}
-                        </span>
-                      )}
                     </button>
                   );
                 })}
@@ -274,13 +236,10 @@ export default function App() {
               <span className="px-3 pb-1 text-[11.5px] font-semibold text-muted-foreground">내 워크스페이스</span>
               {(
                 [
-                  { id: "sessions" as EmployeeTab, label: "내 세션 기록", icon: Route, tint: "var(--write)", extended: false },
-                  { id: "hooks" as EmployeeTab, label: "에이전트 훅", icon: Wrench, tint: "var(--allow)", extended: false },
-                  { id: "requests" as EmployeeTab, label: "요청", icon: Send, tint: "var(--send)", extended: true },
+                  { id: "sessions" as EmployeeTab, label: "내 세션 기록", icon: Route, tint: "var(--write)" },
+                  { id: "hooks" as EmployeeTab, label: "에이전트 훅", icon: Wrench, tint: "var(--allow)" },
                 ] as const
-              )
-                .filter((item) => SHOW_EXTENDED_MODULES || !item.extended)
-                .map(({ id, label, icon: Icon, tint }) => {
+              ).map(({ id, label, icon: Icon, tint }) => {
                 const on = empTab === id;
                 return (
                   <button
@@ -456,49 +415,13 @@ export default function App() {
                   onOpenSession={openSessionInDba}
                 />
               )}
-              {dbaTab === "inventory" && (
-                <InventoryPage
-                  adapter={adapter}
-                  actorName={config.actorName}
-                  sourceLabel={config.engineApiUrl.replace(/^https?:\/\//, "")}
-                  demo={demo}
-                  onOpenSession={openSessionInDba}
-                  onGoSecrets={() => setDbaTab("secrets")}
-                  onGoDetect={() => setDbaTab("detect")}
-                />
-              )}
-              {dbaTab === "secrets" && (
-                <SecretsPage
-                  adapter={adapter}
-                  sourceLabel={config.dbUrl.replace(/^postgres:\/\//, "")}
-                  demo={demo}
-                  onOpenSession={openSessionInDba}
-                />
-              )}
               {dbaTab === "sessions" && (
                 <RecordPage
                   adapter={adapter}
                   initialSessionId={jumpSessionId}
                   bookmarkedIds={bookmarkedIds}
                   onToggleBookmark={toggleBookmark}
-                  onOpenDevice={() => setDbaTab("inventory")}
                   onOpenSettings={() => setDbaTab("topology")}
-                />
-              )}
-              {dbaTab === "keys" && (
-                <KeysPage
-                  adapter={adapter}
-                  sourceLabel={config.engineApiUrl.replace(/^https?:\/\//, "")}
-                  demo={demo}
-                />
-              )}
-              {dbaTab === "requests" && (
-                <DbaRequestsPage
-                  adapter={adapter}
-                  actorName={config.actorName}
-                  onResolved={() => {
-                    adapter.getRequests().then((reqs) => setPendingRequests(reqs.filter((r) => r.status === "pending").length));
-                  }}
                 />
               )}
               {dbaTab === "topology" && (
@@ -534,7 +457,6 @@ export default function App() {
                   }}
                 />
               )}
-              {empTab === "requests" && <EmployeeRequestsPage adapter={adapter} config={config} />}
             </>
           )}
         </main>
