@@ -8,9 +8,9 @@ import { toViewerRecordData } from "./convert";
 
 const TAGS: DepartmentTag[] = ["개발", "보안", "운영"];
 const TAG_STYLE: Record<DepartmentTag, string> = {
-  개발: "border-write/40 bg-write/15 text-write",
-  보안: "border-allow/40 bg-allow/15 text-allow",
-  운영: "border-send/40 bg-send/15 text-send",
+  개발: "border-border bg-secondary text-foreground",
+  보안: "border-allow/30 bg-allow/10 text-allow",
+  운영: "border-send/30 bg-send/10 text-send",
 };
 
 function normalizeFolder(p: string): string {
@@ -165,12 +165,12 @@ export default function RecordPage({
         <div className="flex min-w-0 items-center gap-2 overflow-x-auto">
           {forcedClientId ? (
             <>
-              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-secondary px-2.5 py-0.5 font-mono text-[11.5px] font-medium text-foreground">
-                <Fingerprint className="size-3 text-primary" />
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-secondary px-2 py-0.5 font-mono text-[11.5px] font-medium text-foreground">
+                <Fingerprint className="size-3 text-muted-foreground" />
                 {forcedEmployeeName}
               </span>
               {forcedDepartmentTag && (
-                <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold", TAG_STYLE[forcedDepartmentTag])}>
+                <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium", TAG_STYLE[forcedDepartmentTag])}>
                   <Tag className="size-3" />
                   {forcedDepartmentTag}
                 </span>
@@ -181,10 +181,10 @@ export default function RecordPage({
                   type="button"
                   onClick={() => setFolderFilter("all")}
                   className={cn(
-                    "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-semibold transition-colors",
+                    "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-[11.5px] font-medium transition-colors",
                     folderFilter === "all"
-                      ? "border-primary/50 bg-primary/15 text-primary"
-                      : "border-transparent bg-secondary text-muted-foreground hover:text-foreground"
+                      ? "border-border bg-secondary font-semibold text-foreground"
+                      : "border-transparent bg-transparent text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
                   )}
                 >
                   전체 폴더
@@ -199,10 +199,10 @@ export default function RecordPage({
                       type="button"
                       onClick={() => setFolderFilter(folder)}
                       className={cn(
-                        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 font-mono text-[11.5px] font-medium transition-colors",
+                        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 font-mono text-[11.5px] font-medium transition-colors",
                         active
-                          ? "border-primary/50 bg-primary/15 text-primary"
-                          : "border-transparent bg-secondary text-muted-foreground hover:text-foreground"
+                          ? "border-border bg-secondary font-semibold text-foreground"
+                          : "border-transparent bg-transparent text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
                       )}
                     >
                       <FolderOpen className="size-3" />

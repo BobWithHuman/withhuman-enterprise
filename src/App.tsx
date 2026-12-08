@@ -218,13 +218,13 @@ export default function App() {
                       type="button"
                       onClick={() => setDbaTab(id)}
                       className={cn(
-                        "flex h-9 items-center gap-2.5 rounded-full px-3 text-left text-[13px] font-medium transition-colors",
+                        "flex h-8.5 items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] font-medium transition-colors",
                         on
-                          ? "bg-primary font-semibold text-primary-foreground"
-                          : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                          ? "bg-secondary font-semibold text-foreground"
+                          : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
                       )}
                     >
-                      <Icon className="size-[15px]" style={on ? undefined : { color: g.tint }} strokeWidth={on ? 2.2 : 1.8} />
+                      <Icon className={cn("size-[15px]", on ? "text-foreground" : "text-muted-foreground")} strokeWidth={on ? 2 : 1.75} />
                       <span className="flex-1">{label}</span>
                     </button>
                   );
@@ -239,7 +239,7 @@ export default function App() {
                   { id: "sessions" as EmployeeTab, label: "내 세션 기록", icon: Route, tint: "var(--write)" },
                   { id: "hooks" as EmployeeTab, label: "에이전트 훅", icon: Wrench, tint: "var(--allow)" },
                 ] as const
-              ).map(({ id, label, icon: Icon, tint }) => {
+              ).map(({ id, label, icon: Icon }) => {
                 const on = empTab === id;
                 return (
                   <button
@@ -247,13 +247,13 @@ export default function App() {
                     type="button"
                     onClick={() => setEmpTab(id)}
                     className={cn(
-                      "flex h-9 items-center gap-2.5 rounded-full px-3 text-left text-[13px] font-medium transition-colors",
+                      "flex h-8.5 items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] font-medium transition-colors",
                       on
-                        ? "bg-primary font-semibold text-primary-foreground"
-                        : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                        ? "bg-secondary font-semibold text-foreground"
+                        : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
                     )}
                   >
-                    <Icon className="size-[15px]" style={on ? undefined : { color: tint }} strokeWidth={on ? 2.2 : 1.8} />
+                    <Icon className={cn("size-[15px]", on ? "text-foreground" : "text-muted-foreground")} strokeWidth={on ? 2 : 1.75} />
                     {label}
                   </button>
                 );
@@ -267,7 +267,7 @@ export default function App() {
           <button
             type="button"
             onClick={handleResetOnboarding}
-            className="flex h-8 w-full items-center justify-center gap-1.5 rounded-full border border-border bg-card text-[12px] font-medium text-foreground transition-colors hover:bg-accent"
+            className="flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-card text-[12px] font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
           >
             <RotateCcw className="size-3.5" />
             역할 · 온보딩 전환
@@ -279,16 +279,16 @@ export default function App() {
       {/* Right Main Column: Adjustable Top Status Strip + Active Page */}
       <div className="relative flex min-w-0 flex-1 flex-col">
         {showTopBar ? (
-        <div className="flex h-14 shrink-0 items-center gap-2 border-b border-sidebar-border bg-background px-4 select-none">
+        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-sidebar-border bg-background px-4 select-none">
           <button
             type="button"
             onClick={() => setShowRail((v) => !v)}
             title={showRail ? "좌측 메뉴 접기" : "좌측 메뉴 펼치기"}
-            className="grid size-8 shrink-0 place-items-center rounded-full border border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="grid size-7.5 shrink-0 place-items-center rounded-md border border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground"
           >
             {showRail ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
           </button>
-          <div className="flex h-8 items-center gap-2 rounded-full border border-border bg-card px-3.5">
+          <div className="flex h-7.5 items-center gap-2 rounded-md border border-border bg-card px-2.5">
             <span className="relative flex size-2">
               <i className="absolute inset-0 animate-ping rounded-full bg-allow/60" />
               <i className="relative size-2 rounded-full bg-allow" />

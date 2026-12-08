@@ -44,44 +44,44 @@
   --color-money: var(--money);
 }
 
-/* withhuman-console-proto Light Theme: warm paper & purple ink */
+/* Neutral Editorial Light Theme — matched to right inspector panel */
 :root {
-  --background: #f9f8f5;
-  --foreground: #2a1b49;
+  --background: #ffffff;
+  --foreground: #18181b;
   --card: #ffffff;
-  --card-foreground: #2a1b49;
+  --card-foreground: #18181b;
   --popover: #ffffff;
-  --popover-foreground: #2a1b49;
-  --primary: #714bd0;
+  --popover-foreground: #18181b;
+  --primary: #18181b;
   --primary-foreground: #ffffff;
-  --secondary: #f4f2fa;
-  --secondary-foreground: #3f2374;
-  --muted: #f4f2fa;
-  --muted-foreground: #7a7091;
-  --accent: #ebe8fc;
-  --accent-foreground: #542f9c;
-  --destructive: #d9435b;
-  --border: #e6e1f2;
-  --input: #dcd6ee;
-  --ring: #8a74f4;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #27272a;
+  --muted: #f4f4f5;
+  --muted-foreground: #71717a;
+  --accent: #f4f4f5;
+  --accent-foreground: #18181b;
+  --destructive: #b91c1c;
+  --border: #e4e4e7;
+  --input: #e4e4e7;
+  --ring: #18181b;
 
-  --sidebar: #f4f2fa;
-  --sidebar-foreground: #3f2374;
-  --sidebar-primary: #714bd0;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #18181b;
+  --sidebar-primary: #18181b;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e9e4fb;
-  --sidebar-accent-foreground: #3f2374;
-  --sidebar-border: #e6e1f2;
+  --sidebar-accent: #f4f4f5;
+  --sidebar-accent-foreground: #18181b;
+  --sidebar-border: #e4e4e7;
 
-  --allow: #1f9a64;
-  --review: #d98a06;
-  --deny: #e0436a;
-  --catch: #cd840e;
-  --info: #9e98ad;
-  --read: #4e8fd0;
-  --write: #8a74f4;
-  --send: #f47e3f;
-  --money: #e269a4;
+  --allow: #15803d;
+  --review: #b45309;
+  --deny: #b91c1c;
+  --catch: #b45309;
+  --info: #71717a;
+  --read: #3f3f46;
+  --write: #27272a;
+  --send: #c2410c;
+  --money: #be185d;
 
   /* Onboarding macOS dark surface */
   --mac-bg: #1e1e1e;
@@ -89,9 +89,9 @@
   --mac-fg: #f5f5f7;
   --mac-fg2: rgba(255, 255, 255, 0.56);
   --mac-fg3: rgba(255, 255, 255, 0.26);
-  --mac-accent: #714bd0;
-  --mac-sel: rgba(113, 75, 208, 0.18);
-  --mac-selline: rgba(159, 148, 255, 0.55);
+  --mac-accent: #18181b;
+  --mac-sel: rgba(255, 255, 255, 0.12);
+  --mac-selline: rgba(255, 255, 255, 0.35);
   --mac-hover: rgba(255, 255, 255, 0.06);
   --mac-line: rgba(255, 255, 255, 0.08);
   --mac-field: #1c1c1c;
@@ -100,44 +100,44 @@
   color-scheme: light;
 }
 
-/* withhuman-console-proto Dark Theme: deep violet control room */
+/* Neutral Editorial Dark Theme */
 .dark {
-  --background: #191226;
-  --foreground: #ebe8fc;
-  --card: #211735;
-  --card-foreground: #ebe8fc;
-  --popover: #2a1b49;
-  --popover-foreground: #f4f2fa;
-  --primary: #9f94ff;
-  --primary-foreground: #191226;
-  --secondary: #2a1b49;
-  --secondary-foreground: #ebe8fc;
-  --muted: #2a1b49;
-  --muted-foreground: #a69dc8;
-  --accent: #351f5e;
-  --accent-foreground: #f4f2fa;
-  --destructive: #f2708f;
-  --border: #33254f;
-  --input: #3f2c60;
-  --ring: #9f94ff;
+  --background: #09090b;
+  --foreground: #f4f4f5;
+  --card: #111113;
+  --card-foreground: #f4f4f5;
+  --popover: #18181b;
+  --popover-foreground: #f4f4f5;
+  --primary: #f4f4f5;
+  --primary-foreground: #09090b;
+  --secondary: #18181b;
+  --secondary-foreground: #e4e4e7;
+  --muted: #18181b;
+  --muted-foreground: #a1a1aa;
+  --accent: #27272a;
+  --accent-foreground: #f4f4f5;
+  --destructive: #ef4444;
+  --border: #27272a;
+  --input: #27272a;
+  --ring: #d4d4d8;
 
-  --sidebar: #1d142d;
-  --sidebar-foreground: #e4dffb;
-  --sidebar-primary: #9f94ff;
-  --sidebar-primary-foreground: #191226;
-  --sidebar-accent: #2a1b49;
-  --sidebar-accent-foreground: #f4f2fa;
-  --sidebar-border: #2e2148;
+  --sidebar: #09090b;
+  --sidebar-foreground: #e4e4e7;
+  --sidebar-primary: #f4f4f5;
+  --sidebar-primary-foreground: #09090b;
+  --sidebar-accent: #18181b;
+  --sidebar-accent-foreground: #f4f4f5;
+  --sidebar-border: #27272a;
 
-  --allow: #5abe89;
-  --review: #f5a847;
-  --deny: #f2708f;
-  --catch: #fdbd74;
-  --info: #8e86a8;
-  --read: #71a7e5;
-  --write: #a990f5;
-  --send: #fd975d;
-  --money: #f486b8;
+  --allow: #4ade80;
+  --review: #fbbf24;
+  --deny: #f87171;
+  --catch: #fbbf24;
+  --info: #a1a1aa;
+  --read: #93c5fd;
+  --write: #d4d4d8;
+  --send: #fb923c;
+  --money: #f472b6;
 
   color-scheme: dark;
 }
