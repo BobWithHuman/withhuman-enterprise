@@ -1,8 +1,13 @@
-# WithHuman Enterprise Viewer
+# WithHuman Enterprise
 
-단일 크로스플랫폼 바이너리(Windows / macOS / Linux)에서 온보딩 시 **개인 사용자 · 일반 직원 · 보안담당자(DBA)** 역할을 런타임으로 선택해 사용할 수 있는 WithHuman 뷰어 애플리케이션입니다.
+단일 크로스플랫폼 데스크톱 뷰어(Windows / macOS / Linux)에서 온보딩 시 **보안담당자(DBA) · 일반 직원 · 개인 사용자** 역할을 선택해 회사 중앙 서버(`withhuman-server`)와 연동하는 기업용 WithHuman 배포 저장소입니다.
 
-> **판정 로직 원칙**: 모든 도구 호출 판정(`allow` / `review` / `deny` / KISA 도구 위험도 등급 `0` ~ `3-2`)은 최신 `withhuman-core` (`services/decision`, `crates/common/src/grade.rs`) 엔진이 수행하며, 본 뷰어는 서버 엔진의 판정 결과와 PostgreSQL(`sessions`, `nodes`, `clients`, `session_marks`) 및 `/v1/me/*`, `/v1/admin/*` API를 그대로 조회·표시합니다.
+- **최신 릴리스 다운로드 (서버 번들 · 뷰어 앱 · 파일럿 스크립트)**: [Releases (`latest`)](https://github.com/BobWithHuman/withhuman-enterprise/releases/latest)
+- **회사 서버 설치 · 운영 가이드 (인프라/보안담당자용, 금융권 사내망 · GPU 로컬 Jev · Wazuh · 에이전트 설치 프롬프트 포함)**: [docs/mentor-deployment-guide.md](docs/mentor-deployment-guide.md)
+- **일반 직원 1분 설치 · 사용 가이드**: 아래 [0절](#0-일반-직원용-빠른-시작-배포된-앱-설치-및-사용)
+- **서버 엔진 소스 코드**: [`BobWithHuman/withhuman-core` (`feat/server-binary`)](https://github.com/BobWithHuman/withhuman-core/tree/feat/server-binary)
+
+> **판정 로직 원칙**: 모든 도구 호출 판정(`allow` / `review` / `deny` / KISA 도구 위험도 등급 `0` ~ `3-2`)은 `withhuman-core` (`services/decision`, `crates/common/src/grade.rs`) 엔진이 수행하며, 본 뷰어는 서버 엔진의 판정 결과와 PostgreSQL(`sessions`, `nodes`, `clients`, `edr_devices`, `session_marks`) 및 `/v1/me/*`, `/v1/admin/*` API를 그대로 조회·표시합니다.
 
 ---
 
