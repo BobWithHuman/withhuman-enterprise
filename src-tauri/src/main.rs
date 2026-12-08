@@ -193,6 +193,7 @@ struct HookConfigureParams {
     server_url: String,
     user_key: Option<String>,
     folder: Option<String>,
+    team: Option<String>,
     ca_pem: Option<String>,
     uninstall: bool,
 }
@@ -1150,6 +1151,9 @@ fn run_hook_configure_sync(params: HookConfigureParams) -> HookConfigureResponse
         cmd.arg("--no-persist").arg("--uninstall");
     } else {
         cmd.arg("--server").arg(params.server_url.trim());
+        if let Some(team) = params.team.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            cmd.arg("--team").arg(team);
+        }
         if let Some(key) = params.user_key.as_deref().filter(|s| !s.trim().is_empty()) {
             cmd.arg("--key").arg(key.trim());
             cmd.env("WITHHUMAN_KEY", key.trim());

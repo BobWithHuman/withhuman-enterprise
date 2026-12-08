@@ -109,11 +109,11 @@ export interface BackendAdapter {
   setEngineMode(mode: EngineMode): Promise<void>;
   updateLocalHook(
     kind: string,
-    patch: Partial<Pick<LocalHookAgent, "installed" | "mode" | "scope" | "folder">>,
+    patch: Partial<Pick<LocalHookAgent, "installed" | "mode" | "scope" | "folder">> & { team?: DepartmentTag | string },
     serverUrl: string,
     userKey?: string
   ): Promise<LocalHookAgent[]>;
-  installAllLocalHooks(mode: EngineMode, serverUrl: string, userKey?: string): Promise<LocalHookAgent[]>;
+  installAllLocalHooks(mode: EngineMode, serverUrl: string, userKey?: string, team?: DepartmentTag | string): Promise<LocalHookAgent[]>;
 }
 
 type TauriInvoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -447,12 +447,19 @@ class HttpBackendAdapter implements BackendAdapter {
         callsBySession.set(c.sessionId, list);
       }
 
+      const toDeptTag = (raw?: string | null): DepartmentTag => {
+        const v = (raw ?? "").trim().toLowerCase();
+        if (v === "sec" || v === "security" || v.includes("보안")) return "보안";
+        if (v === "ops" || v === "infra" || v.includes("운영")) return "운영";
+        return "개발";
+      };
+
       const sessions: SessionRecord[] = snap.sessions.map((s) => ({
         id: s.session_id,
         clientId: s.client_id,
         employeeName: s.employee_name,
         department: s.department,
-        departmentTag: "개발",
+        departmentTag: toDeptTag(s.department),
         host: s.host,
         agent: s.agent,
         title: s.title,
@@ -624,7 +631,12 @@ class HttpBackendAdapter implements BackendAdapter {
         id: d.id,
         employeeName: d.employee_name,
         department: d.department || "사내",
-        departmentTag: "개발",
+        departmentTag:
+          (d.department || "").toLowerCase() === "sec" || (d.department || "").includes("보안")
+            ? "보안"
+            : (d.department || "").toLowerCase() === "ops" || (d.department || "").includes("운영")
+              ? "운영"
+              : "개발",
         email: d.email,
         host: d.host,
         os: d.os || "-",
@@ -969,12 +981,20 @@ class HttpBackendAdapter implements BackendAdapter {
 
   async updateLocalHook(
     kind: string,
-    patch: Partial<Pick<LocalHookAgent, "installed" | "mode" | "scope" | "folder">>,
+    patch: Partial<Pick<LocalHookAgent, "installed" | "mode" | "scope" | "folder">> & { team?: DepartmentTag | string },
     serverUrl: string,
     userKey?: string
   ): Promise<LocalHookAgent[]> {
     const invoke = getTauriInvoke();
     if (!invoke) return [];
+    const teamSlug = (t?: string): string | null => {
+      if (!t) return null;
+      const v = t.trim().toLowerCase();
+      if (v === "보안" || v === "sec" || v === "security") return "sec";
+      if (v === "운영" || v === "ops" || v === "infra") return "ops";
+      if (v === "개발" || v === "dev") return "dev";
+      return /^[A-Za-z0-9._-]+$/.test(t.trim()) ? t.trim() : null;
+    };
     if (patch.installed !== undefined) {
       const res = await invoke<{ ok: boolean; message: string }>("run_hook_configure", {
         params: {
@@ -982,6 +1002,7 @@ class HttpBackendAdapter implements BackendAdapter {
           server_url: serverUrl || this.baseUrl,
           user_key: userKey || this.bearerToken || null,
           folder: patch.folder ?? null,
+          team: teamSlug(patch.team),
           ca_pem: this.caCertPem ?? null,
           uninstall: !patch.installed,
         },
@@ -991,12 +1012,12 @@ class HttpBackendAdapter implements BackendAdapter {
     return this.getLocalHooks();
   }
 
-  async installAllLocalHooks(mode: EngineMode, serverUrl: string, userKey?: string): Promise<LocalHookAgent[]> {
+  async installAllLocalHooks(mode: EngineMode, serverUrl: string, userKey?: string, team?: DepartmentTag | string): Promise<LocalHookAgent[]> {
     this.liveMode = mode;
     const current = await this.getLocalHooks();
     for (const a of current) {
       if (a.found && !a.installed) {
-        await this.updateLocalHook(a.kind, { installed: true, mode }, serverUrl, userKey);
+        await this.updateLocalHook(a.kind, { installed: true, mode, team }, serverUrl, userKey);
       }
     }
     return this.getLocalHooks();

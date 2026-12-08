@@ -332,7 +332,12 @@ export default function Onboarding({
         const f = (agentFolders[kind] ?? "").trim();
         if (f) cleanedFolders[kind] = f;
         try {
-          await adapter.updateLocalHook(kind, { installed: true, mode: hookMode, folder: f || null }, serverUrl.trim(), userKey.trim());
+          await adapter.updateLocalHook(
+            kind,
+            { installed: true, mode: hookMode, folder: f || null, team: departmentTag },
+            serverUrl.trim(),
+            userKey.trim()
+          );
         } catch (e) {
           hookErrors.push(`${kind}: ${e instanceof Error ? e.message : String(e)}`);
         }

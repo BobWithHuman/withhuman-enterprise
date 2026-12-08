@@ -46,7 +46,7 @@ export default function HooksPage({
       const folder = (folderDrafts[a.kind] ?? "").trim() || null;
       const next = await adapter.updateLocalHook(
         a.kind,
-        { installed: !a.installed, mode: config.serverMode, folder },
+        { installed: !a.installed, mode: config.serverMode, folder, team: config.departmentTag },
         config.serverUrl,
         config.userKey
       );
@@ -65,7 +65,7 @@ export default function HooksPage({
       const folder = (folderDrafts[a.kind] ?? "").trim();
       const next = await adapter.updateLocalHook(
         a.kind,
-        { installed: true, mode: config.serverMode, folder: folder || null },
+        { installed: true, mode: config.serverMode, folder: folder || null, team: config.departmentTag },
         config.serverUrl,
         config.userKey
       );
@@ -99,7 +99,7 @@ export default function HooksPage({
     setBusy("all");
     setHookError(null);
     try {
-      const next = await adapter.installAllLocalHooks(config.serverMode, config.serverUrl, config.userKey);
+      const next = await adapter.installAllLocalHooks(config.serverMode, config.serverUrl, config.userKey, config.departmentTag);
       setAgents(next);
     } catch (e) {
       setHookError(`일괄 설치 실패: ${e instanceof Error ? e.message : String(e)}`);
