@@ -58,7 +58,7 @@ flowchart LR
 아래 조건과 안전 규칙을 지켜 순서대로 진행합니다.
 
 [환경 정보]
-- 릴리스 파일 경로: [/path/to/withhuman-server-linux-x86_64.tar.gz] (SHA256SUMS 포함)
+- 릴리스 파일 경로: [/path/to/withhuman-server-linux-x86_64.tar.gz] (같은 폴더에 .sha256 파일 포함)
 - 서버 접속 주소(도메인 또는 사내 고정 IP): [wh-server.corp.internal 또는 10.x.x.x]
 - TLS 인증서: [자체 CA 자동 생성 / 사내 PKI 또는 공인 인증서 경로(--cert, --key)]
 - 로컬 GPU Jev 주소 및 모델: [http://127.0.0.1:11435 또는 https://gpu-jev.corp.internal:8443] / [winnow:e4b]
@@ -66,8 +66,8 @@ flowchart LR
 - Wazuh 구성: [신규 설치(--with-wazuh) / 기존 사내 Wazuh 연동(URL, 읽기 전용 계정, CA 경로 별도 입력)]
 
 [작업 순서]
-1. SHA256SUMS 검증 후 압축을 풀고, 실제 설치 전에 `sudo ./install.sh --dry-run`으로 변경 경로를 먼저 확인합니다.
-2. 위 환경 정보에 맞춰 `sudo ./install.sh`를 실행합니다. TLS 검증 비활성화 옵션은 쓰지 않습니다.
+1. `.sha256` 파일로 검증하고 새 폴더를 만들어 그 안에 압축을 풉니다(하위 폴더 없이 풀립니다). 실제 설치 전에 `sudo ./install.sh --dry-run`으로 변경 경로를 먼저 확인합니다.
+2. 위 환경 정보에 맞춰 `sudo ./install.sh`를 실행합니다. TLS 검증 비활성화 옵션은 쓰지 않습니다. 관리 API(`/v1/admin/*`)를 특정 주소에서만 쓰게 하려면 `--admin-from 10.0.0.5`(쉼표로 여러 개)를 붙입니다. 관리자 호출 기록은 `sudo journalctl -u withhuman-server | grep withhuman::audit`로 봅니다.
 3. 별도 GPU 서버 사내 CA(`JEV_CA_CERT`)나 기존 사내 Wazuh 설정(`WITHHUMAN_WAZUH_*`)이 있으면 `/etc/withhuman/server.env`에 추가한 뒤 `sudo systemctl restart withhuman-server`로 재시작합니다.
 4. 설치가 끝나면 아래 4가지를 확인해 결과를 요약합니다.
    - `systemctl is-active withhuman-server` (신규 Wazuh 설치 시 `wazuh-manager` 포함)
@@ -102,9 +102,9 @@ flowchart LR
 
 인터넷이 차단된 사내망에서는 아래 세 가지를 먼저 반입해 둡니다.
 
-1. `withhuman-server-linux-x86_64.tar.gz`와 `SHA256SUMS` (PostgreSQL 16.16.0 내장, 설치 중 외부 다운로드 없음)
+1. 이 저장소 Releases의 `server-v*` 태그 릴리스에 있는 `withhuman-server-linux-x86_64.tar.gz`와 `withhuman-server-linux-x86_64.tar.gz.sha256` (PostgreSQL 16.16.0 내장, 설치 중 외부 다운로드 없음)
 2. 로컬 Jev 런타임(`ollaya` 바이너리 등)과 모델 파일(`winnow:e4b` 또는 `d3:mini`)
-3. Wazuh를 새로 까는 경우에만 사내 패키지 미러 또는 Wazuh 4.14 오프라인 패키지(`wazuh-manager`)
+3. Wazuh를 새로 까는 경우에만 `wazuh-manager_4.14.x-1_amd64.deb`를 인터넷이 되는 PC에서 받아 반입하고 `sudo ./install.sh --wazuh-package /경로/wazuh-manager_4.14.x-1_amd64.deb ...`로 설치합니다. 서버에 curl, jq, gpg는 미리 깔려 있어야 합니다.
 
 ---
 
@@ -164,12 +164,12 @@ curl -s http://127.0.0.1:11435/
 
 ### 2단계. `withhuman-server` 압축 해제와 설치
 
-먼저 무결성을 확인하고 압축을 풉니다.
+이 저장소 [Releases](https://github.com/BobWithHuman/withhuman-enterprise/releases)의 `server-v*` 태그 릴리스에서 `withhuman-server-linux-x86_64.tar.gz`와 `withhuman-server-linux-x86_64.tar.gz.sha256`을 받습니다. 무결성을 확인한 뒤 새 폴더에 압축을 풉니다. 압축은 하위 폴더 없이 풀립니다.
 
 ```bash
-sha256sum -c SHA256SUMS
-tar -xzf withhuman-server-linux-x86_64.tar.gz
-cd withhuman-server-linux-x86_64
+sha256sum -c withhuman-server-linux-x86_64.tar.gz.sha256
+mkdir withhuman-server && tar xzf withhuman-server-linux-x86_64.tar.gz -C withhuman-server
+cd withhuman-server
 ```
 
 환경에 맞는 명령 한 줄로 설치합니다.
@@ -218,10 +218,24 @@ sudo ./install.sh --with-wazuh \
 설치가 끝나면 터미널에 접속 정보가 출력됩니다. 아래 값은 사내 비밀번호 관리 도구에 보관합니다.
 
 - Collector 주소: `https://<서버이름>:8080`
-- PostgreSQL 주소: `postgres://withhuman_viewer@<서버이름>:15432/withhuman?sslmode=require`
+- PostgreSQL 주소: 자체 CA면 `postgres://withhuman_viewer@<서버이름>:15432/withhuman?sslmode=verify-full&sslrootcert=<ca.pem 경로>`, 자체 인증서나 OS에 깔린 사내 CA면 `...?sslmode=verify-full&sslrootcert=system`
+- Wazuh 에이전트 등록 비밀번호: `--wazuh-enroll-password`로 설치했을 때만 출력됩니다. 에이전트를 붙일 때 씁니다.
 - `WITHHUMAN_VIEWER_PASSWORD`: 보안담당자 앱 DB 로그인 비밀번호
 - `WITHHUMAN_ADMIN_TOKEN`: 보안담당자 앱 관리 API(`/v1/admin/*`) 토큰
 - `/etc/withhuman/tls/ca.pem`: 자체 CA 자동 발급 시 생성되는 공개 CA 인증서
+
+Wazuh 에이전트는 서버 이름만 넘겨 설치합니다.
+
+```bash
+# Linux (Debian/Ubuntu)
+sudo WAZUH_MANAGER='<서버>' apt-get install -y wazuh-agent=4.14.*
+```
+```powershell
+# Windows (관리자 PowerShell)
+msiexec.exe /i wazuh-agent-4.14.x.msi /q WAZUH_MANAGER='<서버>'
+```
+
+서버를 `--wazuh-enroll-password`로 설치했다면 `WAZUH_REGISTRATION_PASSWORD='<비밀번호>'`를 `WAZUH_MANAGER` 뒤에 덧붙입니다.
 
 로컬 모델의 첫 추론이나 대형 모델 응답이 3초를 넘길 수 있다면 `/etc/withhuman/server.env`에서 타임아웃을 넉넉히 잡은 뒤 재시작합니다(최대 10000ms).
 
@@ -263,7 +277,7 @@ sudo journalctl -u withhuman-server -n 50 --no-pager | grep -i wazuh
 
 공인 인증서나 사내 기업 PKI 인증서(직원 PC에 루트 CA가 이미 깔려 있는 경우)를 썼다면 이 단계는 필요 없습니다.
 
-`install.sh`가 만든 자체 CA(`/etc/withhuman/tls/ca.pem`)를 쓰는 환경에서는 사내 배포 도구(AD GPO, Intune, SCCM, Jamf, Ansible 등)로 직원 PC OS 신뢰 루트에 한 번만 넣어 두면 에이전트 훅과 뷰어 앱 모두 경고 없이 붙습니다. 서명에 쓰인 개인키 `ca.key`는 설치가 끝나자마자 삭제되므로 `ca.pem` 파일은 사내에 배포해도 안전합니다.
+`install.sh`가 만든 자체 CA(`/etc/withhuman/tls/ca.pem`)를 쓰는 환경에서는 사내 배포 도구(AD GPO, Intune, SCCM, Jamf, Ansible 등)로 직원 PC OS 신뢰 루트에 한 번만 넣어 두면 에이전트 훅과 뷰어 앱 모두 경고 없이 붙습니다. 개인키 `ca.key`는 서버의 `/etc/withhuman/tls/ca.key`에 root 전용으로 보관되며, 이 CA는 서버 자신의 이름으로만 인증서를 낼 수 있게 제한되어 있습니다. `ca.pem`은 공개 인증서라서 사내에 배포해도 안전합니다. 서버 인증서가 만료되기 전에는 `sudo ./install.sh --renew-cert`로 보관된 CA에서 다시 발급하면 되고, PC에서 바꿀 것은 없습니다.
 
 - Windows (AD GPO 또는 관리자 PowerShell)
   ```powershell
@@ -466,16 +480,17 @@ curl -sS --cacert /etc/withhuman/tls/ca.pem https://<서버>:8080/healthz
 ss -tlnp
 
 # 서버 내부에서 PostgreSQL 직접 조회
-PGPASSWORD=<VIEWER_PASSWORD> psql "host=127.0.0.1 port=15432 dbname=withhuman user=withhuman_viewer sslmode=require"
+PGPASSWORD=<VIEWER_PASSWORD> psql "host=<서버이름> port=15432 dbname=withhuman user=withhuman_viewer sslmode=verify-full sslrootcert=/etc/withhuman/tls/ca.pem"
 ```
 
 ### 버전 업그레이드
 
-새 릴리스 압축을 풀고 `sudo ./install.sh`를 다시 실행하면 됩니다.
+새 릴리스를 검증해 새 폴더에 풀고 `sudo ./install.sh`를 다시 실행하면 됩니다.
 
 ```bash
-tar -xzf withhuman-server-linux-x86_64.tar.gz
-cd withhuman-server-linux-x86_64
+sha256sum -c withhuman-server-linux-x86_64.tar.gz.sha256
+mkdir withhuman-server-new && tar xzf withhuman-server-linux-x86_64.tar.gz -C withhuman-server-new
+cd withhuman-server-new
 sudo ./install.sh
 ```
 

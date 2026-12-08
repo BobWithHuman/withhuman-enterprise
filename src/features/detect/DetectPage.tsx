@@ -72,7 +72,7 @@ function isHighRiskExecuted(c: ToolCall): boolean {
 
 export default function DetectPage({
   adapter,
-  actorName = "DBA-김보안",
+  actorName = "보안담당자",
   sourceLabel,
   demo,
   onOpenSession,

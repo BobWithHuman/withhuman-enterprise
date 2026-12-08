@@ -29,9 +29,6 @@ jobs:
             artifact_name: WithHuman-Enterprise-Windows-x64
 
     runs-on: ${{ matrix.platform }}
-    defaults:
-      run:
-        working-directory: main
 
     steps:
       - name: Checkout repository
@@ -63,7 +60,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          projectPath: main
           args: --target ${{ matrix.target }}
           tagName: ${{ github.ref_name }}
           releaseName: "WithHuman Enterprise ${{ github.ref_name }}"
