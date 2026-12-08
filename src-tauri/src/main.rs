@@ -1,16 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use rustls::{ClientConfig, RootCertStore};
+mod pg_tls;
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::io::BufReader;
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::time::Instant;
-use tokio_postgres::NoTls;
-use tokio_postgres_rustls::MakeRustlsConnect;
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -316,81 +314,57 @@ async fn http_request(req: HttpProxyRequest) -> HttpProxyResponse {
     }
 }
 
-fn build_pg_config(db_url: &str, db_password: Option<&str>) -> Result<tokio_postgres::Config, String> {
-    let mut cfg: tokio_postgres::Config = db_url
-        .trim()
+/// Opens the PostgreSQL connection. The address's `sslmode`/`sslrootcert` decide the encryption
+/// (see `pg_tls`); a failed handshake is an error, never a retry without TLS.
+async fn connect_pg(params: &PgConnectParams) -> Result<tokio_postgres::Client, String> {
+    let address = pg_tls::Address::read(&params.db_url);
+    let mut cfg: tokio_postgres::Config = address
+        .url
         .parse()
         .map_err(|e| format!("DB 주소 형식 오류: {e}"))?;
-    if let Some(pw) = db_password.filter(|s| !s.is_empty() && *s != "••••••••") {
+    if let Some(pw) = params
+        .db_password
+        .as_deref()
+        .filter(|s| !s.is_empty() && *s != "••••••••")
+    {
         cfg.password(pw);
     }
-    Ok(cfg)
-}
+    let (ssl_mode, check) = address.plan(cfg.get_hosts())?;
+    cfg.ssl_mode(ssl_mode);
+    let host = cfg
+        .get_hosts()
+        .first()
+        .map(|h| match h {
+            tokio_postgres::config::Host::Tcp(n) => n.clone(),
+            #[allow(unreachable_patterns)]
+            _ => "localhost".to_string(),
+        })
+        .unwrap_or_default();
 
-fn build_rustls_connector(ca_pem: Option<&str>) -> Result<MakeRustlsConnect, String> {
-    let mut root_store = RootCertStore::empty();
-    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    // Load OS trust store (Windows certutil Root, macOS Keychain, Linux ca-certificates)
-    let native = rustls_native_certs::load_native_certs();
-    for cert in native.certs {
-        let _ = root_store.add(cert);
-    }
-
-    let resolved_ca = resolve_ca_pem(ca_pem);
-    if let Some(pem) = resolved_ca.as_deref() {
-        let mut reader = BufReader::new(pem.as_bytes());
-        let certs = rustls_pemfile::certs(&mut reader)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("CA PEM 읽기 오류: {e}"))?;
-        for cert in certs {
-            root_store
-                .add(cert)
-                .map_err(|e| format!("CA 인증서 추가 오류: {e}"))?;
-        }
-    }
-
-    let tls_config = ClientConfig::builder()
-        .with_root_certificates(root_store)
-        .with_no_client_auth();
-    Ok(MakeRustlsConnect::new(tls_config))
-}
-
-async fn connect_pg(params: &PgConnectParams) -> Result<tokio_postgres::Client, String> {
-    let cfg = build_pg_config(&params.db_url, params.db_password.as_deref())?;
-    let wants_no_tls = params.db_url.contains("sslmode=disable");
-
-    if wants_no_tls {
+    if ssl_mode == tokio_postgres::config::SslMode::Disable {
         let (client, connection) = cfg
-            .connect(NoTls)
+            .connect(tokio_postgres::NoTls)
             .await
             .map_err(|e| format!("PostgreSQL 연결 실패: {e}"))?;
         tokio::spawn(async move {
             let _ = connection.await;
         });
-        Ok(client)
-    } else {
-        let tls = build_rustls_connector(params.ca_pem.as_deref())?;
-        match cfg.connect(tls).await {
-            Ok((client, connection)) => {
-                tokio::spawn(async move {
-                    let _ = connection.await;
-                });
-                Ok(client)
-            }
-            Err(tls_err) => {
-                if params.db_url.contains("sslmode=require") || params.db_url.contains("sslmode=verify") {
-                    return Err(format!("PostgreSQL TLS 연결 실패: {tls_err}"));
-                }
-                let (client, connection) = cfg
-                    .connect(NoTls)
-                    .await
-                    .map_err(|e| format!("PostgreSQL 연결 실패: {e} (TLS 오류: {tls_err})"))?;
-                tokio::spawn(async move {
-                    let _ = connection.await;
-                });
-                Ok(client)
-            }
+        return Ok(client);
+    }
+
+    let resolved_ca = resolve_ca_pem(params.ca_pem.as_deref());
+    let tls = address.connector(check, resolved_ca.as_deref())?;
+    match cfg.connect(tls).await {
+        Ok((client, connection)) => {
+            tokio::spawn(async move {
+                let _ = connection.await;
+            });
+            Ok(client)
         }
+        Err(e) => Err(match pg_tls::trouble(&e, &host) {
+            Some(why) => format!("PostgreSQL TLS 연결 실패: {why}"),
+            None => format!("PostgreSQL 연결 실패: {e}"),
+        }),
     }
 }
 
