@@ -58,7 +58,7 @@ flowchart LR
 아래 조건과 안전 규칙을 지켜 순서대로 진행합니다.
 
 [환경 정보]
-- 릴리스 파일 경로: [/path/to/withhuman-server-linux-x86_64.tar.gz] (SHA256SUMS 포함)
+- 릴리스 파일 경로: [/path/to/withhuman-server-linux-x86_64.tar.gz] (같은 폴더에 .sha256 파일 포함)
 - 서버 접속 주소(도메인 또는 사내 고정 IP): [wh-server.corp.internal 또는 10.x.x.x]
 - TLS 인증서: [자체 CA 자동 생성 / 사내 PKI 또는 공인 인증서 경로(--cert, --key)]
 - 로컬 GPU Jev 주소 및 모델: [http://127.0.0.1:11435 또는 https://gpu-jev.corp.internal:8443] / [winnow:e4b]
@@ -66,7 +66,7 @@ flowchart LR
 - Wazuh 구성: [신규 설치(--with-wazuh) / 기존 사내 Wazuh 연동(URL, 읽기 전용 계정, CA 경로 별도 입력)]
 
 [작업 순서]
-1. SHA256SUMS 검증 후 압축을 풀고, 실제 설치 전에 `sudo ./install.sh --dry-run`으로 변경 경로를 먼저 확인합니다.
+1. `.sha256` 파일로 검증하고 새 폴더를 만들어 그 안에 압축을 풉니다(하위 폴더 없이 풀립니다). 실제 설치 전에 `sudo ./install.sh --dry-run`으로 변경 경로를 먼저 확인합니다.
 2. 위 환경 정보에 맞춰 `sudo ./install.sh`를 실행합니다. TLS 검증 비활성화 옵션은 쓰지 않습니다. 관리 API(`/v1/admin/*`)는 기본으로 서버 자신에서만 열리므로, 보안담당자 PC 주소를 `--admin-from 10.0.0.5`(쉼표로 여러 개)로 넣거나 SSH 터널을 씁니다. 관리자 호출 기록은 `sudo journalctl -u withhuman-server | grep withhuman::audit`로 봅니다.
 3. 별도 GPU 서버 사내 CA(`JEV_CA_CERT`)나 기존 사내 Wazuh 설정(`WITHHUMAN_WAZUH_*`)이 있으면 `/etc/withhuman/server.env`에 추가한 뒤 `sudo systemctl restart withhuman-server`로 재시작합니다.
 4. 설치가 끝나면 아래 4가지를 확인해 결과를 요약합니다.
@@ -102,7 +102,7 @@ flowchart LR
 
 인터넷이 차단된 사내망에서는 아래 세 가지를 먼저 반입해 둡니다.
 
-1. `withhuman-server-linux-x86_64.tar.gz`와 `SHA256SUMS` (PostgreSQL 16.16.0 내장, 설치 중 외부 다운로드 없음)
+1. 이 저장소 Releases의 `server-v*` 태그 릴리스에 있는 `withhuman-server-linux-x86_64.tar.gz`와 `withhuman-server-linux-x86_64.tar.gz.sha256` (PostgreSQL 16.16.0 내장, 설치 중 외부 다운로드 없음)
 2. 로컬 Jev 런타임(`ollaya` 바이너리 등)과 모델 파일(`winnow:e4b` 또는 `d3:mini`)
 3. Wazuh를 새로 까는 경우에만 `wazuh-manager_4.14.x-1_amd64.deb`를 인터넷이 되는 PC에서 받아 반입하고 `sudo ./install.sh --wazuh-package /경로/wazuh-manager_4.14.x-1_amd64.deb ...`로 설치합니다. 서버에 curl, jq, gpg는 미리 깔려 있어야 합니다.
 
@@ -164,12 +164,12 @@ curl -s http://127.0.0.1:11435/
 
 ### 2단계. `withhuman-server` 압축 해제와 설치
 
-먼저 무결성을 확인하고 압축을 풉니다.
+이 저장소 [Releases](https://github.com/BobWithHuman/withhuman-enterprise/releases)의 `server-v*` 태그 릴리스에서 `withhuman-server-linux-x86_64.tar.gz`와 `withhuman-server-linux-x86_64.tar.gz.sha256`을 받습니다. 무결성을 확인한 뒤 새 폴더에 압축을 풉니다. 압축은 하위 폴더 없이 풀립니다.
 
 ```bash
-sha256sum -c SHA256SUMS
-tar -xzf withhuman-server-linux-x86_64.tar.gz
-cd withhuman-server-linux-x86_64
+sha256sum -c withhuman-server-linux-x86_64.tar.gz.sha256
+mkdir withhuman-server && tar xzf withhuman-server-linux-x86_64.tar.gz -C withhuman-server
+cd withhuman-server
 ```
 
 환경에 맞는 명령 한 줄로 설치합니다.
@@ -483,11 +483,12 @@ PGPASSWORD=<VIEWER_PASSWORD> psql "host=<서버이름> port=15432 dbname=withhum
 
 ### 버전 업그레이드
 
-새 릴리스 압축을 풀고 `sudo ./install.sh`를 다시 실행하면 됩니다.
+새 릴리스를 검증해 새 폴더에 풀고 `sudo ./install.sh`를 다시 실행하면 됩니다.
 
 ```bash
-tar -xzf withhuman-server-linux-x86_64.tar.gz
-cd withhuman-server-linux-x86_64
+sha256sum -c withhuman-server-linux-x86_64.tar.gz.sha256
+mkdir withhuman-server-new && tar xzf withhuman-server-linux-x86_64.tar.gz -C withhuman-server-new
+cd withhuman-server-new
 sudo ./install.sh
 ```
 
