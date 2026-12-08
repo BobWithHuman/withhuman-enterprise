@@ -1,0 +1,210 @@
+name: Server CI
+
+# Tests and builds the company-server engine (withhuman-server). Its source lives in the public
+# repository BobWithHuman/withhuman-core; all CI runs here so that repository gets no PRs or checks.
+# A server-v* tag also attaches the tarball to this repository's release for that tag.
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["server-v*"]
+  workflow_dispatch:
+    inputs:
+      core_ref:
+        description: "Branch, tag or commit of withhuman-core to build"
+        type: string
+        default: feat/server-binary
+
+permissions:
+  contents: read
+
+env:
+  CORE_REF: ${{ inputs.core_ref || 'feat/server-binary' }}
+
+jobs:
+  server:
+    name: Server engine
+    # The oldest runner image on offer, so the binary needs the lowest glibc and runs on older servers.
+    runs-on: ubuntu-22.04
+    permissions:
+      # Needed to upload to the release on a server-v* tag push.
+      contents: write
+    services:
+      postgres:
+        image: postgres:16.4
+        env:
+          POSTGRES_USER: withhuman
+          POSTGRES_PASSWORD: withhuman-integration
+          POSTGRES_DB: withhuman
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U withhuman -d withhuman"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      # `bundled` makes the build script fetch PostgreSQL's release list from GitHub's API:
+      # unauthenticated, the runners' shared addresses run out of requests (403). The job's
+      # token raises the limit, and the version is the one the personal app ships.
+      GITHUB_TOKEN: ${{ github.token }}
+      POSTGRESQL_VERSION: "=16.16.0"
+    steps:
+      - name: Checkout withhuman-core
+        uses: actions/checkout@v7
+        with:
+          repository: BobWithHuman/withhuman-core
+          ref: ${{ env.CORE_REF }}
+          path: core
+
+      - name: Record the core commit
+        working-directory: core
+        run: |
+          set -euo pipefail
+          commit=$(git rev-parse HEAD)
+          echo "CORE_COMMIT=$commit" >> "$GITHUB_ENV"
+          {
+            echo "### Server engine source"
+            echo ""
+            echo "- Repository: BobWithHuman/withhuman-core"
+            echo "- Requested ref: \`$CORE_REF\`"
+            echo "- Commit: \`$commit\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@nextest
+
+      - name: Shellcheck the server scripts
+        working-directory: core
+        run: |
+          set -euo pipefail
+          shellcheck deploy/server/*.sh
+
+      - name: Test the installer
+        # Dry run against a throwaway root: no root access needed.
+        working-directory: core
+        run: |
+          set -euo pipefail
+          bash deploy/server/test_install.sh
+
+      - name: Run Clippy
+        working-directory: core
+        run: >-
+          cargo clippy --all-targets --all-features
+          -p withhuman-server -p withhuman-collector -p withhuman-generator
+          -p withhuman-decision -p withhuman-local -p withhuman-contracts -p withhuman-common
+          -- -D warnings
+
+      - name: Run tests
+        working-directory: core
+        env:
+          POSTGRES_INTEGRATION_URL: postgres://withhuman:withhuman-integration@127.0.0.1:5432/withhuman
+          REDIS_INTEGRATION_URL: redis://127.0.0.1:6379
+        run: >-
+          cargo nextest run --no-tests=pass --test-threads=1
+          -p withhuman-server -p withhuman-collector -p withhuman-generator
+          -p withhuman-decision -p withhuman-local -p withhuman-contracts -p withhuman-common
+
+      - name: Build the server binary
+        working-directory: core
+        run: cargo build --locked -p withhuman-server --release --features bundled
+
+      - name: Package
+        working-directory: core
+        run: |
+          set -euo pipefail
+          name=withhuman-server-linux-x86_64
+          mkdir "$name"
+          cp target/release/withhuman-server "$name/"
+          # The installer and its unit, env example and helpers sit next to the binary.
+          cp deploy/server/install.sh deploy/server/wazuh.sh \
+             deploy/server/withhuman-server.service deploy/server/server.env.example "$name/"
+          # Which withhuman-core commit this binary was built from.
+          echo "$CORE_COMMIT" > "$name/CORE_COMMIT"
+          chmod +x "$name/withhuman-server" "$name/install.sh" "$name/wazuh.sh"
+          # Pack the folder's files at the archive root so `tar xzf` leaves them in the current directory.
+          tar -C "$name" -czf "$name.tar.gz" .
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          cat "$name.tar.gz.sha256"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: withhuman-server-linux-x86_64
+          path: |
+            core/withhuman-server-linux-x86_64.tar.gz
+            core/withhuman-server-linux-x86_64.tar.gz.sha256
+          if-no-files-found: error
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/server-v')
+        working-directory: core
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The release belongs to this repository, which is not checked out here: name it.
+          # Create it as a draft only if it is not there yet, and overwrite our own files on a re-run.
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "$GITHUB_REF_NAME" --notes ""
+          fi
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            withhuman-server-linux-x86_64.tar.gz \
+            withhuman-server-linux-x86_64.tar.gz.sha256 --clobber
+
+  app:
+    name: Enterprise app
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux WebKit dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Install frontend dependencies
+        run: |
+          set -euo pipefail
+          npm ci
+
+      - name: Typecheck
+        run: |
+          set -euo pipefail
+          npx tsc --noEmit
+
+      - name: Build the frontend
+        # The Tauri build script needs the built frontend (dist/) to exist.
+        run: |
+          set -euo pipefail
+          npx vite build
+
+      - name: Test the Tauri crate
+        working-directory: src-tauri
+        run: |
+          set -euo pipefail
+          cargo test
