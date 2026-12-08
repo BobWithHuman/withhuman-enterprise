@@ -57,7 +57,7 @@ export default function RecordPage({
   const [frameReady, setFrameReady] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
-  const isDba = !forcedClientId;
+  const isDba = !employeeMode && !forcedClientId;
 
   const reloadSessions = useCallback(async () => {
     setApiError(null);

@@ -924,6 +924,42 @@ fn detect_local_hooks() -> Vec<LocalHookStatus> {
     scan_local_hooks()
 }
 
+const EMBEDDED_CLIENT_FILES: &[(&str, &str)] = &[
+    ("configure.py", include_str!("../embedded_client/configure.py")),
+    ("settings.json", include_str!("../embedded_client/settings.json")),
+    ("hooks/pre-tool-use.py", include_str!("../embedded_client/hooks/pre-tool-use.py")),
+    ("hooks/withhuman_bridge.py", include_str!("../embedded_client/hooks/withhuman_bridge.py")),
+    ("antigravity/antigravity_transcript.py", include_str!("../embedded_client/antigravity/antigravity_transcript.py")),
+    ("antigravity/withhuman-hook.py", include_str!("../embedded_client/antigravity/withhuman-hook.py")),
+    ("codex/codex_transcript.py", include_str!("../embedded_client/codex/codex_transcript.py")),
+    ("codex/withhuman-hook.py", include_str!("../embedded_client/codex/withhuman-hook.py")),
+    ("copilot/copilot_transcript.py", include_str!("../embedded_client/copilot/copilot_transcript.py")),
+    ("copilot/withhuman-hook.py", include_str!("../embedded_client/copilot/withhuman-hook.py")),
+    ("cursor/withhuman-hook.py", include_str!("../embedded_client/cursor/withhuman-hook.py")),
+    ("hermes/plugin.yaml", include_str!("../embedded_client/hermes/plugin.yaml")),
+    ("hermes/withhuman-hook.py", include_str!("../embedded_client/hermes/withhuman-hook.py")),
+    ("hermes/__init__.py", include_str!("../embedded_client/hermes/__init__.py")),
+    ("openclaw/index.js", include_str!("../embedded_client/openclaw/index.js")),
+    ("openclaw/openclaw.plugin.json", include_str!("../embedded_client/openclaw/openclaw.plugin.json")),
+    ("openclaw/package.json", include_str!("../embedded_client/openclaw/package.json")),
+    ("openclaw/withhuman-hook.py", include_str!("../embedded_client/openclaw/withhuman-hook.py")),
+];
+
+fn extract_embedded_client() -> Option<PathBuf> {
+    let base = user_home_dir().join(".withhuman").join("client");
+    for (rel, content) in EMBEDDED_CLIENT_FILES {
+        let dest = base.join(rel);
+        if let Some(parent) = dest.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if fs::write(&dest, content).is_err() {
+            return None;
+        }
+    }
+    let cfg = base.join("configure.py");
+    cfg.is_file().then_some(cfg)
+}
+
 fn find_configure_py() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("WITHHUMAN_CONFIGURE_PY") {
         let pb = PathBuf::from(p);
@@ -937,7 +973,10 @@ fn find_configure_py() -> Option<PathBuf> {
         PathBuf::from("../withhuman-server/deploy/client/configure.py"),
         PathBuf::from("../withhuman-core/deploy/client/configure.py"),
     ];
-    candidates.into_iter().find(|p| p.is_file())
+    if let Some(found) = candidates.into_iter().find(|p| p.is_file()) {
+        return Some(found);
+    }
+    extract_embedded_client()
 }
 
 #[tauri::command]

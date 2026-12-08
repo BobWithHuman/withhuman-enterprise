@@ -1,0 +1,194 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "https://withhuman.example.com/v1/hooks/SessionStart",
+            "headers": {
+              "x-withhuman-client": "$WITHHUMAN_CLIENT_ID",
+              "Authorization": "Bearer $WITHHUMAN_KEY"
+            },
+            "allowedEnvVars": [
+              "WITHHUMAN_CLIENT_ID",
+              "WITHHUMAN_KEY"
+            ]
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "https://withhuman.example.com/v1/hooks/UserPromptSubmit",
+            "headers": {
+              "x-withhuman-client": "$WITHHUMAN_CLIENT_ID",
+              "Authorization": "Bearer $WITHHUMAN_KEY"
+            },
+            "allowedEnvVars": [
+              "WITHHUMAN_CLIENT_ID",
+              "WITHHUMAN_KEY"
+            ]
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.config/withhuman/hooks/pre-tool-use.py\" https://withhuman.example.com/v1/hooks/PreToolUse"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "https://withhuman.example.com/v1/hooks/PostToolUse",
+            "headers": {
+              "x-withhuman-client": "$WITHHUMAN_CLIENT_ID",
+              "Authorization": "Bearer $WITHHUMAN_KEY"
+            },
+            "allowedEnvVars": [
+              "WITHHUMAN_CLIENT_ID",
+              "WITHHUMAN_KEY"
+            ]
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "https://withhuman.example.com/v1/hooks/PostToolUseFailure",
+            "headers": {
+              "x-withhuman-client": "$WITHHUMAN_CLIENT_ID",
+              "Authorization": "Bearer $WITHHUMAN_KEY"
+            },
+            "allowedEnvVars": [
+              "WITHHUMAN_CLIENT_ID",
+              "WITHHUMAN_KEY"
+            ]
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "https://withhuman.example.com/v1/hooks/SubagentStart",
+            "headers": {
+              "x-withhuman-client": "$WITHHUMAN_CLIENT_ID",
+              "Authorization": "Bearer $WITHHUMAN_KEY"
+            },
+            "allowedEnvVars": [
+              "WITHHUMAN_CLIENT_ID",
+              "WITHHUMAN_KEY"
+            ]
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "https://withhuman.example.com/v1/hooks/SubagentStop",
+            "headers": {
+              "x-withhuman-client": "$WITHHUMAN_CLIENT_ID",
+              "Authorization": "Bearer $WITHHUMAN_KEY"
+            },
+            "allowedEnvVars": [
+              "WITHHUMAN_CLIENT_ID",
+              "WITHHUMAN_KEY"
+            ]
+          }
+        ]
+      }
+    ],
+    "ConfigChange": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "https://withhuman.example.com/v1/hooks/ConfigChange",
+            "headers": {
+              "x-withhuman-client": "$WITHHUMAN_CLIENT_ID",
+              "Authorization": "Bearer $WITHHUMAN_KEY"
+            },
+            "allowedEnvVars": [
+              "WITHHUMAN_CLIENT_ID",
+              "WITHHUMAN_KEY"
+            ]
+          }
+        ]
+      }
+    ],
+    "MessageDisplay": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "https://withhuman.example.com/v1/hooks/MessageDisplay",
+            "headers": {
+              "x-withhuman-client": "$WITHHUMAN_CLIENT_ID",
+              "Authorization": "Bearer $WITHHUMAN_KEY"
+            },
+            "allowedEnvVars": [
+              "WITHHUMAN_CLIENT_ID",
+              "WITHHUMAN_KEY"
+            ]
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "https://withhuman.example.com/v1/hooks/PostToolBatch",
+            "headers": {
+              "x-withhuman-client": "$WITHHUMAN_CLIENT_ID",
+              "Authorization": "Bearer $WITHHUMAN_KEY"
+            },
+            "allowedEnvVars": [
+              "WITHHUMAN_CLIENT_ID",
+              "WITHHUMAN_KEY"
+            ]
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "https://withhuman.example.com/v1/hooks/SessionEnd",
+            "headers": {
+              "x-withhuman-client": "$WITHHUMAN_CLIENT_ID",
+              "Authorization": "Bearer $WITHHUMAN_KEY"
+            },
+            "allowedEnvVars": [
+              "WITHHUMAN_CLIENT_ID",
+              "WITHHUMAN_KEY"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
