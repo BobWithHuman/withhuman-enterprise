@@ -79,7 +79,7 @@ function useClock() {
 const z = (n: number) => String(n).padStart(2, "0");
 
 export default function App() {
-  const [config, setConfig] = useState<AppConfig | null>(() => loadSavedConfig());
+  const [config, setConfig] = useState<AppConfig | null>(null);
   const [dbaTab, setDbaTab] = useState<DbaTab>("detect");
   const [empTab, setEmpTab] = useState<EmployeeTab>("sessions");
   const [jumpSessionId, setJumpSessionId] = useState<string | null>(null);
@@ -187,7 +187,7 @@ export default function App() {
   };
 
   if (!config) {
-    return <Onboarding onComplete={handleCompleteOnboarding} />;
+    return <Onboarding initialConfig={loadSavedConfig()} onComplete={handleCompleteOnboarding} />;
   }
 
   const isDba = config.role === "dba";
