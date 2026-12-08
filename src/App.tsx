@@ -6,8 +6,6 @@ import {
   Cpu,
   Database,
   Fingerprint,
-  KeyRound,
-  Laptop,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -25,15 +23,13 @@ import { getBackendAdapter, loadSavedConfig, saveConfig } from "@/api/client";
 import type { AppConfig, SessionRecord } from "@/api/types";
 import { clock, cn } from "@/lib/utils";
 import HooksPage from "@/features/hooks/HooksPage";
-import InventoryPage from "@/features/inventory/InventoryPage";
 import JevPage from "@/features/jev/JevPage";
-import KeysPage from "@/features/keys/KeysPage";
 import Onboarding from "@/features/onboarding/Onboarding";
 import RecordPage from "@/features/record/RecordPage";
 import DetectPage from "@/features/detect/DetectPage";
 import TopologyPage from "@/features/topology/TopologyPage";
 
-type DbaTab = "detect" | "sessions" | "topology" | "inventory" | "keys" | "jev";
+type DbaTab = "detect" | "sessions" | "topology" | "jev";
 type EmployeeTab = "sessions" | "hooks";
 type Theme = "light" | "dark";
 
@@ -51,8 +47,6 @@ const DBA_GROUPS: { name: string; tint: string; items: { id: DbaTab; label: stri
     tint: "var(--send)",
     items: [
       { id: "topology", label: "서버 · Wazuh", icon: Server },
-      { id: "inventory", label: "자산 인벤토리", icon: Laptop },
-      { id: "keys", label: "키 관리", icon: KeyRound },
       { id: "jev", label: "Jev 엔진", icon: Cpu },
     ],
   },
@@ -90,8 +84,8 @@ function useClock() {
 const z = (n: number) => String(n).padStart(2, "0");
 
 export default function App() {
-  const [config, setConfig] = useState<AppConfig | null>(() => loadSavedConfig());
-  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [config, setConfig] = useState<AppConfig | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(true);
   const [dbaTab, setDbaTab] = useState<DbaTab>("detect");
   const [empTab, setEmpTab] = useState<EmployeeTab>("sessions");
   const [jumpSessionId, setJumpSessionId] = useState<string | null>(null);
@@ -201,16 +195,15 @@ export default function App() {
   if (!config || showOnboarding) {
     return (
       <Onboarding
-        initialConfig={config}
+        initialConfig={null}
         onComplete={handleCompleteOnboarding}
-        onCancel={config ? () => setShowOnboarding(false) : undefined}
       />
     );
   }
 
   const isDba = config.role === "dba";
   const isPersonal = config.role === "personal";
-  const demo = config.connectionMode === "demo";
+  const demo = false;
   const currentBlocked = blockedSessions.length > 0 ? blockedSessions[blockedIdx % blockedSessions.length] : null;
 
   return (
@@ -297,7 +290,7 @@ export default function App() {
       {/* Right Main Column: Adjustable Top Status Strip + Active Page */}
       <div className="relative flex min-w-0 flex-1 flex-col">
         {showTopBar ? (
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-sidebar-border bg-background px-4 select-none">
+        <div className="flex h-12 shrink-0 items-center gap-2 overflow-x-auto border-b border-sidebar-border bg-background px-4 whitespace-nowrap select-none">
           <button
             type="button"
             onClick={() => setShowRail((v) => !v)}
@@ -306,7 +299,7 @@ export default function App() {
           >
             {showRail ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
           </button>
-          <div className="flex h-7.5 items-center gap-2 rounded-md border border-border bg-card px-2.5">
+          <div className="flex h-7.5 shrink-0 items-center gap-2 rounded-md border border-border bg-card px-2.5">
             <span className="relative flex size-2">
               <i className="absolute inset-0 animate-ping rounded-full bg-allow/60" />
               <i className="relative size-2 rounded-full bg-allow" />
@@ -358,26 +351,28 @@ export default function App() {
                 )}
               </div>
             ) : (
-              <span className="flex h-8 items-center rounded-full border border-border bg-card px-3 text-[12px] text-muted-foreground">
+              <span className="flex h-7.5 shrink-0 items-center rounded-md border border-border bg-card px-3 text-[12px] text-muted-foreground">
                 신규 차단 세션 없음
               </span>
             )
           ) : (
-            <div className="flex h-8 items-center gap-2 rounded-full border border-border bg-card px-3.5 font-mono text-[11.5px] font-medium text-foreground">
-              <Fingerprint className="size-3.5 text-primary" />
-              {isPersonal ? "로컬 엔진 · WithHuman 1.0.11" : `${config.wazuhClientId} · ${config.employeeName} (${config.departmentTag})`}
+            <div className="flex h-7.5 shrink-0 items-center gap-2 rounded-md border border-border bg-card px-3 font-mono text-[11.5px] font-medium text-foreground">
+              <Fingerprint className="size-3.5 shrink-0 text-muted-foreground" />
+              {isPersonal
+                ? "로컬 엔진 · WithHuman"
+                : `${[config.wazuhClientId, config.employeeName || config.employeeEmail || "사용자"].filter(Boolean).join(" · ")} (${config.departmentTag})`}
             </div>
           )}
 
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             {isDba ? (
-              <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 font-mono text-[11.5px] text-muted-foreground">
-                <Database className="size-3.5 text-allow" />
-                {config.dbName} · {config.actorName}
+              <span className="inline-flex h-7.5 shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 font-mono text-[11.5px] text-muted-foreground">
+                <Database className="size-3.5 shrink-0 text-allow" />
+                {[config.dbName, config.actorName].filter(Boolean).join(" · ")}
               </span>
             ) : (
-              <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 font-mono text-[11.5px] text-muted-foreground">
-                <Shield className="size-3.5 text-allow" />
+              <span className="inline-flex h-7.5 shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 font-mono text-[11.5px] text-muted-foreground">
+                <Shield className="size-3.5 shrink-0 text-allow" />
                 {config.serverMode}
               </span>
             )}
@@ -385,7 +380,7 @@ export default function App() {
               type="button"
               onClick={toggleTheme}
               title={theme === "dark" ? "라이트 모드" : "다크 모드"}
-              className="grid size-8 place-items-center rounded-full bg-accent text-accent-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
+              className="grid size-7.5 shrink-0 place-items-center rounded-md border border-border bg-card text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
             >
               {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
             </button>
@@ -393,7 +388,7 @@ export default function App() {
               type="button"
               onClick={toggleTopBar}
               title="상단바 접기"
-              className="grid size-8 place-items-center rounded-full border border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="grid size-7.5 shrink-0 place-items-center rounded-md border border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground"
             >
               <ChevronUp className="size-4" />
             </button>
@@ -451,22 +446,6 @@ export default function App() {
                   onOpenSession={openSessionInDba}
                 />
               )}
-              {dbaTab === "inventory" && (
-                <InventoryPage
-                  adapter={adapter}
-                  actorName={config.actorName}
-                  sourceLabel={config.dbUrl.replace(/^postgres:\/\//, "")}
-                  demo={demo}
-                  onOpenSession={openSessionInDba}
-                />
-              )}
-              {dbaTab === "keys" && (
-                <KeysPage
-                  adapter={adapter}
-                  sourceLabel={config.engineApiUrl.replace(/^https?:\/\//, "")}
-                  demo={demo}
-                />
-              )}
               {dbaTab === "jev" && (
                 <JevPage
                   adapter={adapter}
@@ -479,8 +458,9 @@ export default function App() {
               {empTab === "sessions" && (
                 <RecordPage
                   adapter={adapter}
+                  employeeMode
                   forcedClientId={config.wazuhClientId}
-                  forcedEmployeeName={config.employeeName}
+                  forcedEmployeeName={config.employeeName || config.employeeEmail || "사용자"}
                   forcedDepartmentTag={config.departmentTag}
                   configuredFolders={Object.values(config.agentFolders ?? {}).filter(Boolean)}
                   onOpenSettings={() => setEmpTab("hooks")}

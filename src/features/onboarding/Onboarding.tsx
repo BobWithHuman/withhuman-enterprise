@@ -86,12 +86,12 @@ export default function Onboarding({
   const [jevUrl, setJevUrl] = useState(
     initialConfig && initialConfig.role === "personal" && initialConfig.jevUrl
       ? initialConfig.jevUrl
-      : "https://jev.withhuman.org"
+      : ""
   );
   const [jevModel, setJevModel] = useState(
     initialConfig && initialConfig.role === "personal" && initialConfig.jevModel
       ? initialConfig.jevModel
-      : "jev-latest"
+      : ""
   );
   const [jevVerified, setJevVerified] = useState<boolean>(false);
   const [jevChecking, setJevChecking] = useState<boolean>(false);
@@ -102,7 +102,7 @@ export default function Onboarding({
   const [serverUrl, setServerUrl] = useState(
     initialConfig && initialConfig.role !== "personal"
       ? initialConfig.serverUrl
-      : "https://wh-server.corp.internal:8080"
+      : ""
   );
   const [caCertPath, setCaCertPath] = useState(initialConfig?.caCertPath ?? "");
   const [caCertPem, setCaCertPem] = useState(initialConfig?.caCertPem ?? "");
@@ -146,16 +146,14 @@ export default function Onboarding({
 
   // DBA state: PG DB + admin token (handoff section 2)
   const [dbUrl, setDbUrl] = useState(
-    initialConfig?.role === "dba"
-      ? initialConfig.dbUrl
-      : `postgres://withhuman_viewer@${extractHost(serverUrl)}:15432/withhuman?sslmode=require`
+    initialConfig?.role === "dba" ? initialConfig.dbUrl : ""
   );
-  const [dbUser, setDbUser] = useState(initialConfig?.role === "dba" ? initialConfig.dbUser : "withhuman_viewer");
-  const [dbName, setDbName] = useState(initialConfig?.role === "dba" ? initialConfig.dbName : "withhuman");
+  const [dbUser, setDbUser] = useState(initialConfig?.role === "dba" ? initialConfig.dbUser : "");
+  const [dbName, setDbName] = useState(initialConfig?.role === "dba" ? initialConfig.dbName : "");
   const [dbPassword, setDbPassword] = useState(initialConfig?.role === "dba" ? initialConfig.dbPassword : "");
   const [adminToken, setAdminToken] = useState(initialConfig?.role === "dba" ? initialConfig.adminToken : "");
   const [wazuhManagerUrl, setWazuhManagerUrl] = useState(
-    initialConfig?.role === "dba" ? initialConfig.wazuhManagerUrl : `https://${extractHost(serverUrl)}:55000`
+    initialConfig?.role === "dba" ? initialConfig.wazuhManagerUrl : ""
   );
 
   const [testing, setTesting] = useState(false);
@@ -312,7 +310,7 @@ export default function Onboarding({
       jevApiKey: jevMode === "api" ? jevApiKey.trim() : undefined,
       jevUrl: jevMode === "local" ? jevUrl.trim() : undefined,
       jevModel,
-      connectionMode: "demo",
+      connectionMode: "live",
     });
   };
 
@@ -414,35 +412,35 @@ export default function Onboarding({
     const StepIcon = stepMeta.icon;
 
     return (
-      <div className="flex h-screen bg-[#f9f8f5] text-[#2a1b49] select-none">
+      <div className="flex h-screen bg-[#ffffff] text-[#18181b] select-none">
         {/* Left main wizard column */}
         <div className="flex min-w-0 flex-1 flex-col bg-white">
           {/* Header with step progress bar (1/4 ~ 4/4) */}
           <div className="flex h-16 shrink-0 items-center justify-between px-7">
             <div className="flex items-center gap-2.5">
-              <span className="grid size-8 place-items-center rounded-lg bg-[#f4f2fa] text-[#2a1b49]">
+              <span className="grid size-8 place-items-center rounded-lg bg-[#f4f4f5] text-[#18181b]">
                 <StepIcon className="size-4" />
               </span>
               <span className="text-[16px] font-bold">{stepMeta.title}</span>
             </div>
             <div className="flex items-center gap-2.5">
-              <div className="h-1.5 w-20 overflow-hidden rounded-full bg-[#e6e1f2]">
+              <div className="h-1.5 w-20 overflow-hidden rounded-full bg-[#e4e4e7]">
                 <div
-                  className="h-full rounded-full bg-[#2a1b49] transition-all"
+                  className="h-full rounded-full bg-[#18181b] transition-all"
                   style={{ width: `${(personalStepNum / 4) * 100}%` }}
                 />
               </div>
-              <span className="tnum text-[12px] font-medium text-[#7a7091]">{personalStepNum}/4</span>
+              <span className="tnum text-[12px] font-medium text-[#71717a]">{personalStepNum}/4</span>
             </div>
           </div>
 
           {/* Step content */}
           <div className="scroll min-h-0 flex-1 overflow-y-auto px-7 pb-6">
-            <div className="rounded-2xl border border-[#e6e1f2] bg-[#f9f8f5] p-5">
+            <div className="rounded-2xl border border-[#e4e4e7] bg-[#ffffff] p-5">
               {/* 1/4: Jev API / 로컬 Jev */}
               {step === "p_jev" && (
                 <div className="flex flex-col gap-4">
-                  <div className="grid grid-cols-2 rounded-xl bg-[#efecf6] p-1">
+                  <div className="grid grid-cols-2 rounded-xl bg-[#f4f4f5] p-1">
                     {(
                       [
                         ["api", "Jev API"],
@@ -459,7 +457,7 @@ export default function Onboarding({
                         }}
                         className={cn(
                           "h-9 rounded-lg text-[13px] font-semibold transition-colors",
-                          jevMode === m ? "bg-white text-[#2a1b49] shadow-xs" : "text-[#7a7091] hover:text-[#2a1b49]"
+                          jevMode === m ? "bg-white text-[#18181b] shadow-xs" : "text-[#71717a] hover:text-[#18181b]"
                         )}
                       >
                         {label}
@@ -469,7 +467,7 @@ export default function Onboarding({
 
                   {jevMode === "api" ? (
                     <div className="flex flex-col gap-2">
-                      <label className="text-[12.5px] font-medium text-[#2a1b49]">키</label>
+                      <label className="text-[12.5px] font-medium text-[#18181b]">키</label>
                       <div className="flex items-center gap-2">
                         <input
                           type="password"
@@ -480,13 +478,13 @@ export default function Onboarding({
                             setJevError(null);
                           }}
                           placeholder="jev_…"
-                          className="h-10 flex-1 rounded-xl border border-[#2a1b49]/35 bg-white px-3 font-mono text-[13px] text-[#2a1b49] outline-none focus:border-[#714bd0]"
+                          className="h-10 flex-1 rounded-xl border border-[#18181b]/35 bg-white px-3 font-mono text-[13px] text-[#18181b] outline-none focus:border-[#18181b]"
                         />
                         <button
                           type="button"
                           disabled={jevChecking}
                           onClick={verifyJev}
-                          className="h-10 rounded-xl border border-[#dcd6ee] bg-white px-4 text-[13px] font-medium text-[#2a1b49] hover:bg-[#f4f2fa] disabled:opacity-40"
+                          className="h-10 rounded-xl border border-[#e4e4e7] bg-white px-4 text-[13px] font-medium text-[#18181b] hover:bg-[#f4f4f5] disabled:opacity-40"
                         >
                           {jevChecking ? <Loader2 className="size-4 animate-spin" /> : "확인"}
                         </button>
@@ -494,7 +492,7 @@ export default function Onboarding({
                     </div>
                   ) : (
                     <div className="flex flex-col gap-2">
-                      <label className="text-[12.5px] font-medium text-[#2a1b49]">주소</label>
+                      <label className="text-[12.5px] font-medium text-[#18181b]">주소</label>
                       <div className="flex items-center gap-2">
                         <input
                           type="text"
@@ -505,13 +503,13 @@ export default function Onboarding({
                             setJevError(null);
                           }}
                           placeholder="https://jev.withhuman.org"
-                          className="h-10 flex-1 rounded-xl border border-[#2a1b49]/35 bg-white px-3 font-mono text-[13px] text-[#2a1b49] outline-none focus:border-[#714bd0]"
+                          className="h-10 flex-1 rounded-xl border border-[#18181b]/35 bg-white px-3 font-mono text-[13px] text-[#18181b] outline-none focus:border-[#18181b]"
                         />
                         <button
                           type="button"
                           disabled={jevChecking}
                           onClick={verifyJev}
-                          className="h-10 rounded-xl border border-[#dcd6ee] bg-white px-4 text-[13px] font-medium text-[#2a1b49] hover:bg-[#f4f2fa] disabled:opacity-40"
+                          className="h-10 rounded-xl border border-[#e4e4e7] bg-white px-4 text-[13px] font-medium text-[#18181b] hover:bg-[#f4f4f5] disabled:opacity-40"
                         >
                           {jevChecking ? <Loader2 className="size-4 animate-spin" /> : "확인"}
                         </button>
@@ -520,20 +518,20 @@ export default function Onboarding({
                   )}
 
                   {jevError && (
-                    <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#e0436a]">
+                    <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#b91c1c]">
                       <CircleAlert className="size-3.5" />
                       {jevError}
                     </div>
                   )}
 
                   <div className="flex flex-col gap-2 pt-1">
-                    <span className="inline-flex w-fit items-center rounded-md bg-[#1f9a64]/12 px-2 py-0.5 text-[11.5px] font-semibold text-[#1f9a64]">
+                    <span className="inline-flex w-fit items-center rounded-md bg-[#15803d]/12 px-2 py-0.5 text-[11.5px] font-semibold text-[#15803d]">
                       모델 {JEV_MODELS.length}
                     </span>
                     <select
                       value={jevModel}
                       onChange={(e) => setJevModel(e.target.value)}
-                      className="h-10 w-full rounded-xl border border-[#dcd6ee] bg-white px-3 font-mono text-[13px] text-[#2a1b49] outline-none focus:border-[#714bd0]"
+                      className="h-10 w-full rounded-xl border border-[#e4e4e7] bg-white px-3 font-mono text-[13px] text-[#18181b] outline-none focus:border-[#18181b]"
                     >
                       {JEV_MODELS.map((m) => (
                         <option key={m} value={m}>
@@ -556,7 +554,7 @@ export default function Onboarding({
                       <div
                         key={a.kind}
                         className={cn(
-                          "flex flex-col gap-2 rounded-xl border border-[#e6e1f2] bg-white px-3.5 py-2.5",
+                          "flex flex-col gap-2 rounded-xl border border-[#e4e4e7] bg-white px-3.5 py-2.5",
                           !a.found && "opacity-45"
                         )}
                       >
@@ -573,14 +571,14 @@ export default function Onboarding({
                                 return next;
                               })
                             }
-                            className="size-4 accent-[#2a1b49]"
+                            className="size-4 accent-[#18181b]"
                           />
-                          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#f4f2fa]">
+                          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#f4f4f5]">
                             <AgentLogo kind={a.kind} size={20} />
                           </span>
                           <div className="min-w-0 flex-1">
-                            <div className="text-[13.5px] font-semibold text-[#2a1b49]">{a.name}</div>
-                            <div className="truncate font-mono text-[11.5px] text-[#7a7091]">
+                            <div className="text-[13.5px] font-semibold text-[#18181b]">{a.name}</div>
+                            <div className="truncate font-mono text-[11.5px] text-[#71717a]">
                               {!a.found ? "없음" : customFolder || "모든 폴더"}
                             </div>
                           </div>
@@ -598,9 +596,9 @@ export default function Onboarding({
                                   setEditingFolderAgent(editing ? null : a.kind);
                                 }
                               }}
-                              className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-[#2a1b49] hover:bg-[#f4f2fa]"
+                              className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-[#18181b] hover:bg-[#f4f4f5]"
                             >
-                              <FolderOpen className="size-3.5 text-[#7a7091]" />
+                              <FolderOpen className="size-3.5 text-[#71717a]" />
                               {customFolder && !editing ? "모든 폴더" : "폴더 지정"}
                             </button>
                           )}
@@ -617,12 +615,12 @@ export default function Onboarding({
                                 }))
                               }
                               placeholder="예: D:\workspace 또는 payment-core"
-                              className="h-8 flex-1 rounded-lg border border-[#dcd6ee] bg-[#f9f8f5] px-2.5 font-mono text-[12px] outline-none focus:border-[#714bd0]"
+                              className="h-8 flex-1 rounded-lg border border-[#e4e4e7] bg-[#ffffff] px-2.5 font-mono text-[12px] outline-none focus:border-[#18181b]"
                             />
                             <button
                               type="button"
                               onClick={() => setEditingFolderAgent(null)}
-                              className="h-8 rounded-lg bg-[#2a1b49] px-3 text-[12px] font-medium text-white"
+                              className="h-8 rounded-lg bg-[#18181b] px-3 text-[12px] font-medium text-white"
                             >
                               적용
                             </button>
@@ -652,26 +650,26 @@ export default function Onboarding({
                         onClick={() => setHookMode(id)}
                         className={cn(
                           "flex items-center gap-3.5 rounded-xl border bg-white px-4 py-3.5 text-left transition-colors",
-                          active ? "border-[#2a1b49] ring-1 ring-[#2a1b49]/20" : "border-[#e6e1f2] hover:bg-[#f4f2fa]"
+                          active ? "border-[#18181b] ring-1 ring-[#18181b]/20" : "border-[#e4e4e7] hover:bg-[#f4f4f5]"
                         )}
                       >
                         <span
                           className={cn(
                             "grid size-4.5 shrink-0 place-items-center rounded-full border",
-                            active ? "border-[#2a1b49]" : "border-[#c7c0d8]"
+                            active ? "border-[#18181b]" : "border-[#d4d4d8]"
                           )}
                         >
-                          {active && <span className="size-2.5 rounded-full bg-[#2a1b49]" />}
+                          {active && <span className="size-2.5 rounded-full bg-[#18181b]" />}
                         </span>
-                        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#f4f2fa] text-[#2a1b49]">
+                        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#f4f4f5] text-[#18181b]">
                           <Icon className="size-4" />
                         </span>
                         <div className="min-w-0 flex-1">
-                          <div className="text-[13.5px] font-semibold text-[#2a1b49]">{title}</div>
-                          <div className="text-[12px] text-[#7a7091]">{desc}</div>
+                          <div className="text-[13.5px] font-semibold text-[#18181b]">{title}</div>
+                          <div className="text-[12px] text-[#71717a]">{desc}</div>
                         </div>
                         {recommended && (
-                          <span className="rounded-md bg-[#f4f2fa] px-2 py-0.5 text-[11px] font-semibold text-[#7a7091]">
+                          <span className="rounded-md bg-[#f4f4f5] px-2 py-0.5 text-[11px] font-semibold text-[#71717a]">
                             권장
                           </span>
                         )}
@@ -684,10 +682,10 @@ export default function Onboarding({
               {/* 4/4: 준비 (요약) */}
               {step === "p_ready" && (
                 <div className="flex flex-col gap-3">
-                  <div className="flex items-center gap-2 text-[13px] font-semibold text-[#7a7091]">
+                  <div className="flex items-center gap-2 text-[13px] font-semibold text-[#71717a]">
                     <span>요약</span>
                   </div>
-                  <div className="flex flex-col divide-y divide-[#ece8f5] rounded-xl bg-white px-4 py-1 text-[13px]">
+                  <div className="flex flex-col divide-y divide-[#e4e4e7] rounded-xl bg-white px-4 py-1 text-[13px]">
                     <SummaryLine icon={Server} label="엔진" value="이 기기" />
                     <SummaryLine icon={Link2} label="주소" value="127.0.0.1:47380" mono />
                     <SummaryLine icon={Eye} label="동작" value={MODE_LABEL[hookMode]} />
@@ -699,11 +697,11 @@ export default function Onboarding({
                       mono
                     />
                     <div className="flex items-center justify-between py-2.5">
-                      <span className="inline-flex items-center gap-2 text-[#7a7091]">
+                      <span className="inline-flex items-center gap-2 text-[#71717a]">
                         <Bot className="size-3.5" />
                         에이전트
                       </span>
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#2a1b49]">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#18181b]">
                         {selectedAgentObjs.slice(0, 4).map((a) => (
                           <AgentLogo key={a.kind} kind={a.kind} size={15} />
                         ))}
@@ -717,11 +715,11 @@ export default function Onboarding({
           </div>
 
           {/* Bottom buttons */}
-          <div className="flex h-16 shrink-0 items-center justify-end gap-2 border-t border-[#ece8f5] px-7">
+          <div className="flex h-16 shrink-0 items-center justify-end gap-2 border-t border-[#e4e4e7] px-7">
             <button
               type="button"
               onClick={goBack}
-              className="h-9 rounded-lg border border-[#dcd6ee] bg-white px-4 text-[13px] font-medium text-[#2a1b49] hover:bg-[#f4f2fa]"
+              className="h-9 rounded-lg border border-[#e4e4e7] bg-white px-4 text-[13px] font-medium text-[#18181b] hover:bg-[#f4f4f5]"
             >
               이전
             </button>
@@ -729,7 +727,7 @@ export default function Onboarding({
               <button
                 type="button"
                 onClick={handleFinishPersonal}
-                className="h-9 rounded-lg bg-[#2a1b49] px-5 text-[13px] font-semibold text-white hover:brightness-110"
+                className="h-9 rounded-lg bg-[#18181b] px-5 text-[13px] font-semibold text-white hover:brightness-110"
               >
                 시작하기
               </button>
@@ -738,7 +736,7 @@ export default function Onboarding({
                 type="button"
                 disabled={step === "p_jev" && jevMode === "api" && !jevApiKey.trim() && !jevVerified}
                 onClick={goNext}
-                className="h-9 rounded-lg bg-[#2a1b49] px-5 text-[13px] font-semibold text-white hover:brightness-110 disabled:opacity-40"
+                className="h-9 rounded-lg bg-[#18181b] px-5 text-[13px] font-semibold text-white hover:brightness-110 disabled:opacity-40"
               >
                 다음
               </button>
@@ -747,59 +745,59 @@ export default function Onboarding({
         </div>
 
         {/* Right live 상태 panel (matches 1.0.11 screenshots) */}
-        <aside className="flex w-[260px] shrink-0 flex-col gap-5 border-l border-[#e6e1f2] bg-[#fcfbfd] p-5">
-          <div className="flex items-center gap-2 text-[14px] font-bold text-[#2a1b49]">
-            <span className="grid size-7 place-items-center rounded-lg bg-[#f4f2fa]">
+        <aside className="flex w-[260px] shrink-0 flex-col gap-5 border-l border-[#e4e4e7] bg-[#fafafa] p-5">
+          <div className="flex items-center gap-2 text-[14px] font-bold text-[#18181b]">
+            <span className="grid size-7 place-items-center rounded-lg bg-[#f4f4f5]">
               <Activity className="size-4" />
             </span>
             상태
           </div>
 
           <div className="flex flex-col gap-2">
-            <span className="text-[11.5px] font-semibold text-[#7a7091]">Jev</span>
+            <span className="text-[11.5px] font-semibold text-[#71717a]">Jev</span>
             <div className="flex items-center justify-between text-[13px]">
-              <span className="inline-flex items-center gap-2 text-[#2a1b49]">
-                <KeyRound className="size-3.5 text-[#7a7091]" />
+              <span className="inline-flex items-center gap-2 text-[#18181b]">
+                <KeyRound className="size-3.5 text-[#71717a]" />
                 {jevMode === "api" ? "키" : "주소"}
               </span>
               {jevVerified ? (
-                <CheckCircle2 className="size-4 text-[#1f9a64]" />
+                <CheckCircle2 className="size-4 text-[#15803d]" />
               ) : (
-                <span className="size-3.5 rounded-full border border-[#c7c0d8]" />
+                <span className="size-3.5 rounded-full border border-[#d4d4d8]" />
               )}
             </div>
-            <div className="flex items-center gap-2 font-mono text-[12.5px] text-[#2a1b49]">
-              <Sparkles className="size-3.5 text-[#7a7091]" />
+            <div className="flex items-center gap-2 font-mono text-[12.5px] text-[#18181b]">
+              <Sparkles className="size-3.5 text-[#71717a]" />
               {jevModel}
             </div>
           </div>
 
           <div className="flex flex-col gap-2">
-            <span className="text-[11.5px] font-semibold text-[#7a7091]">에이전트</span>
+            <span className="text-[11.5px] font-semibold text-[#71717a]">에이전트</span>
             {selectedAgentObjs.length === 0 ? (
-              <span className="text-[12px] text-[#7a7091]">선택 없음</span>
+              <span className="text-[12px] text-[#71717a]">선택 없음</span>
             ) : (
               selectedAgentObjs.map((a) => (
                 <div key={a.kind} className="flex items-center justify-between text-[13px]">
-                  <span className="inline-flex items-center gap-2 font-medium text-[#2a1b49]">
+                  <span className="inline-flex items-center gap-2 font-medium text-[#18181b]">
                     <AgentLogo kind={a.kind} size={15} />
                     {a.name}
                   </span>
-                  <CheckCircle2 className="size-3.5 text-[#1f9a64]" />
+                  <CheckCircle2 className="size-3.5 text-[#15803d]" />
                 </div>
               ))
             )}
           </div>
 
           <div className="flex flex-col gap-2.5">
-            <span className="text-[11.5px] font-semibold text-[#7a7091]">엔진 4/4</span>
+            <span className="text-[11.5px] font-semibold text-[#71717a]">엔진 4/4</span>
             {["기록 저장소", "판정", "원인 추적", "수집"].map((svc) => (
               <div key={svc} className="flex items-center justify-between text-[13px]">
-                <span className="inline-flex items-center gap-2 text-[#2a1b49]">
-                  <Box className="size-3.5 text-[#7a7091]" />
+                <span className="inline-flex items-center gap-2 text-[#18181b]">
+                  <Box className="size-3.5 text-[#71717a]" />
                   {svc}
                 </span>
-                <CheckCircle2 className="size-3.5 text-[#1f9a64]" />
+                <CheckCircle2 className="size-3.5 text-[#15803d]" />
               </div>
             ))}
           </div>
@@ -809,11 +807,11 @@ export default function Onboarding({
   }
 
   return (
-    <div className="flex h-screen flex-col bg-[#f9f8f5] text-[#2a1b49] select-none">
+    <div className="flex h-screen flex-col bg-[#ffffff] text-[#18181b] select-none">
       {/* Top logo band */}
       <div className="flex h-[100px] shrink-0 flex-col items-center justify-end gap-2">
-        <div className="grid size-13 place-items-center rounded-2xl border border-[#dcd6ee] bg-white shadow-[0_6px_24px_rgba(113,75,208,0.14)]">
-          <Shield className="size-7 text-[#714bd0]" strokeWidth={2.1} />
+        <div className="grid size-13 place-items-center rounded-2xl border border-[#e4e4e7] bg-white shadow-[0_6px_24px_rgba(113,75,208,0.14)]">
+          <Shield className="size-7 text-[#18181b]" strokeWidth={2.1} />
         </div>
       </div>
 
@@ -824,11 +822,11 @@ export default function Onboarding({
           {step === "start" && (
             <>
               <div className="text-center">
-                <h1 className="text-[24px] font-bold tracking-[-0.02em] text-[#2a1b49]">WithHuman</h1>
-                <p className="mt-1 text-[14px] text-[#7a7091]">사용할 모드를 선택하세요</p>
+                <h1 className="text-[24px] font-bold tracking-[-0.02em] text-[#18181b]">WithHuman</h1>
+                <p className="mt-1 text-[14px] text-[#71717a]">사용할 모드를 선택하세요</p>
               </div>
 
-              <div className="flex w-full flex-col gap-2 rounded-2xl border border-[#e6e1f2] bg-white p-3 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
+              <div className="flex w-full flex-col gap-2 rounded-2xl border border-[#e4e4e7] bg-white p-3 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
                 <RoleChoice
                   selected={role === "personal"}
                   onClick={() => setRole("personal")}
@@ -856,10 +854,10 @@ export default function Onboarding({
             <>
               <div className="text-center">
                 <h1 className="text-[23px] font-bold tracking-[-0.02em]">회사 서버 · 사용자 인증</h1>
-                <p className="mt-1 text-[13.5px] text-[#7a7091]">서버 주소, CA 인증서, 사용자 키와 부서 태그를 입력하세요</p>
+                <p className="mt-1 text-[13.5px] text-[#71717a]">서버 주소, CA 인증서, 사용자 키와 부서 태그를 입력하세요</p>
               </div>
 
-              <div className="flex w-full flex-col gap-3 rounded-2xl border border-[#e6e1f2] bg-white p-4 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
+              <div className="flex w-full flex-col gap-3 rounded-2xl border border-[#e4e4e7] bg-white p-4 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
                 <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5">
                   <Label>서버 주소</Label>
                   <InputField mono value={serverUrl} onChange={setServerUrl} placeholder="https://<서버>:8080" />
@@ -868,7 +866,7 @@ export default function Onboarding({
                 </div>
               </div>
 
-              <div className="flex w-full flex-col gap-3 rounded-2xl border border-[#e6e1f2] bg-white p-4 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
+              <div className="flex w-full flex-col gap-3 rounded-2xl border border-[#e4e4e7] bg-white p-4 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
                 <div className="grid grid-cols-[88px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2.5">
                   <Label>사용자 키</Label>
                   <InputField
@@ -886,14 +884,14 @@ export default function Onboarding({
                     type="button"
                     disabled={testing || !userKey.trim()}
                     onClick={runVerifyUserKey}
-                    className="h-8 rounded-lg border border-[#dcd6ee] bg-[#f4f2fa] px-3 text-[12.5px] font-medium text-[#3f2374] hover:bg-[#ebe8fc] disabled:opacity-40"
+                    className="h-8 rounded-lg border border-[#e4e4e7] bg-[#f4f4f5] px-3 text-[12.5px] font-medium text-[#18181b] hover:bg-[#f4f4f5] disabled:opacity-40"
                   >
                     {testing ? <Loader2 className="size-3.5 animate-spin" /> : "키 확인"}
                   </button>
                 </div>
 
                 {meInfo && (
-                  <div className="flex items-center gap-2 rounded-lg bg-[#1f9a64]/12 px-3 py-2 text-[12px] font-medium text-[#1f9a64]">
+                  <div className="flex items-center gap-2 rounded-lg bg-[#15803d]/12 px-3 py-2 text-[12px] font-medium text-[#15803d]">
                     <Check className="size-3.5 shrink-0" />
                     <span>
                       인증됨 · {meInfo.employeeName} ({meInfo.user}) · 서버 모드 {meInfo.serverMode}
@@ -905,7 +903,7 @@ export default function Onboarding({
                   <div
                     className={cn(
                       "flex items-center gap-2 rounded-lg px-3 py-2 text-[12px] font-medium",
-                      keyError.status === 403 ? "bg-[#e0436a]/15 text-[#e0436a]" : "bg-[#d98a06]/15 text-[#b57204]"
+                      keyError.status === 403 ? "bg-[#b91c1c]/15 text-[#b91c1c]" : "bg-[#d98a06]/15 text-[#b57204]"
                     )}
                   >
                     <CircleAlert className="size-3.5 shrink-0" />
@@ -916,7 +914,7 @@ export default function Onboarding({
                 )}
               </div>
 
-              <div className="flex w-full flex-col gap-3 rounded-2xl border border-[#e6e1f2] bg-white p-4 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
+              <div className="flex w-full flex-col gap-3 rounded-2xl border border-[#e4e4e7] bg-white p-4 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
                 <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 text-[12.5px]">
                   <Label>부서 태그</Label>
                   <div className="flex items-center gap-1.5">
@@ -930,8 +928,8 @@ export default function Onboarding({
                           className={cn(
                             "h-8 flex-1 rounded-lg border text-[12.5px] font-semibold transition-colors",
                             active
-                              ? "border-[#714bd0] bg-[#714bd0]/12 text-[#542f9c]"
-                              : "border-[#e6e1f2] bg-[#f9f8f5] text-[#7a7091] hover:bg-[#f4f2fa] hover:text-[#2a1b49]"
+                              ? "border-[#18181b] bg-[#18181b]/12 text-[#18181b]"
+                              : "border-[#e4e4e7] bg-[#ffffff] text-[#71717a] hover:bg-[#f4f4f5] hover:text-[#18181b]"
                           )}
                         >
                           {tag}
@@ -949,11 +947,11 @@ export default function Onboarding({
             <>
               <div className="text-center">
                 <h1 className="text-[23px] font-bold tracking-[-0.02em]">모드 · 에이전트 설정</h1>
-                <p className="mt-1 text-[13.5px] text-[#7a7091]">동작 모드와 에이전트별 작업 폴더를 지정합니다</p>
+                <p className="mt-1 text-[13.5px] text-[#71717a]">동작 모드와 에이전트별 작업 폴더를 지정합니다</p>
               </div>
 
               <div className="flex w-full flex-col gap-2">
-                <span className="px-1 text-[12.5px] font-semibold text-[#3f2374]">모드 설정</span>
+                <span className="px-1 text-[12.5px] font-semibold text-[#18181b]">모드 설정</span>
                 <div className="grid w-full grid-cols-3 gap-2">
                   {(
                     [
@@ -971,12 +969,12 @@ export default function Onboarding({
                         className={cn(
                           "flex flex-col items-start gap-0.5 rounded-xl border p-3 text-left transition-colors",
                           active
-                            ? "border-[#714bd0] bg-[#ebe8fc]/70 text-[#2a1b49]"
-                            : "border-[#e6e1f2] bg-white text-[#7a7091] hover:bg-[#f4f2fa]"
+                            ? "border-[#18181b] bg-[#f4f4f5]/70 text-[#18181b]"
+                            : "border-[#e4e4e7] bg-white text-[#71717a] hover:bg-[#f4f4f5]"
                         )}
                       >
-                        <span className="text-[13px] font-semibold text-[#2a1b49]">{title}</span>
-                        <span className="text-[11px] text-[#7a7091]">{desc}</span>
+                        <span className="text-[13px] font-semibold text-[#18181b]">{title}</span>
+                        <span className="text-[11px] text-[#71717a]">{desc}</span>
                       </button>
                     );
                   })}
@@ -985,18 +983,18 @@ export default function Onboarding({
 
               <div className="flex w-full flex-col gap-2">
                 <div className="flex items-center justify-between px-1">
-                  <span className="text-[12.5px] font-semibold text-[#3f2374]">
+                  <span className="text-[12.5px] font-semibold text-[#18181b]">
                     에이전트 · 폴더 지정 ({pickedAgents.size}/{foundAgents.length})
                   </span>
                   <button
                     type="button"
                     onClick={toggleAllAgents}
-                    className="text-[12px] font-medium text-[#714bd0] hover:underline"
+                    className="text-[12px] font-medium text-[#18181b] hover:underline"
                   >
                     {allFoundSelected ? "전체 해제" : "전체 선택"}
                   </button>
                 </div>
-                <div className="flex w-full flex-col gap-1.5 rounded-2xl border border-[#e6e1f2] bg-white p-2.5 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
+                <div className="flex w-full flex-col gap-1.5 rounded-2xl border border-[#e4e4e7] bg-white p-2.5 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
                   {localAgents.map((a) => {
                     const checked = a.found && pickedAgents.has(a.kind);
                     return (
@@ -1005,7 +1003,7 @@ export default function Onboarding({
                         className={cn(
                           "flex flex-col gap-2 rounded-xl px-3 py-2 transition-colors",
                           !a.found && "opacity-40",
-                          checked ? "bg-[#ebe8fc]/70 ring-1 ring-[#714bd0]/40" : "hover:bg-[#f4f2fa]"
+                          checked ? "bg-[#f4f4f5]/70 ring-1 ring-[#18181b]/40" : "hover:bg-[#f4f4f5]"
                         )}
                       >
                         <button
@@ -1023,15 +1021,15 @@ export default function Onboarding({
                         >
                           <AgentLogo kind={a.kind} size={20} />
                           <div className="min-w-0 flex-1">
-                            <div className="text-[13px] font-semibold text-[#2a1b49]">{a.name}</div>
-                            <div className="truncate font-mono text-[11px] text-[#7a7091]">
+                            <div className="text-[13px] font-semibold text-[#18181b]">{a.name}</div>
+                            <div className="truncate font-mono text-[11px] text-[#71717a]">
                               {!a.found ? "미설치" : agentFolders[a.kind]?.trim() || "모든 폴더"}
                             </div>
                           </div>
                           <span
                             className={cn(
                               "grid size-4.5 place-items-center rounded-full border",
-                              checked ? "border-[#714bd0] bg-[#714bd0] text-white" : "border-[#dcd6ee] bg-white"
+                              checked ? "border-[#18181b] bg-[#18181b] text-white" : "border-[#e4e4e7] bg-white"
                             )}
                           >
                             {checked && <Check className="size-2.5" strokeWidth={3} />}
@@ -1039,7 +1037,7 @@ export default function Onboarding({
                         </button>
                         {checked && (
                           <div className="flex items-center gap-2 pl-8">
-                            <FolderOpen className="size-3.5 shrink-0 text-[#714bd0]" />
+                            <FolderOpen className="size-3.5 shrink-0 text-[#18181b]" />
                             <input
                               type="text"
                               value={agentFolders[a.kind] ?? ""}
@@ -1050,7 +1048,7 @@ export default function Onboarding({
                                 }))
                               }
                               placeholder="적용 폴더 경로 또는 폴더명 (비우면 전체)"
-                              className="h-7 w-full rounded-md border border-[#dcd6ee] bg-white px-2 font-mono text-[11.5px] text-[#2a1b49] outline-none focus:border-[#714bd0]"
+                              className="h-7 w-full rounded-md border border-[#e4e4e7] bg-white px-2 font-mono text-[11.5px] text-[#18181b] outline-none focus:border-[#18181b]"
                             />
                           </div>
                         )}
@@ -1067,9 +1065,9 @@ export default function Onboarding({
             <>
               <div className="text-center">
                 <h1 className="text-[23px] font-bold tracking-[-0.02em]">준비 완료</h1>
-                <p className="mt-1 text-[13.5px] text-[#7a7091]">키와 에이전트 훅을 저장하고 내 세션을 엽니다</p>
+                <p className="mt-1 text-[13.5px] text-[#71717a]">키와 에이전트 훅을 저장하고 내 세션을 엽니다</p>
               </div>
-              <div className="flex w-full flex-col gap-3 rounded-2xl border border-[#e6e1f2] bg-white p-4 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
+              <div className="flex w-full flex-col gap-3 rounded-2xl border border-[#e4e4e7] bg-white p-4 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
                 <ReadyRow icon={Server} title="회사 서버 (Collector)" detail={serverUrl} />
                 <ReadyRow
                   icon={KeyRound}
@@ -1086,10 +1084,10 @@ export default function Onboarding({
             <>
               <div className="text-center">
                 <h1 className="text-[23px] font-bold tracking-[-0.02em]">보안담당자 DB · 관리 API 연결</h1>
-                <p className="mt-1 text-[13.5px] text-[#7a7091]">서버 주소, DB 비밀번호와 admin 토큰을 입력하세요</p>
+                <p className="mt-1 text-[13.5px] text-[#71717a]">서버 주소, DB 비밀번호와 admin 토큰을 입력하세요</p>
               </div>
 
-              <div className="flex w-full flex-col gap-3 rounded-2xl border border-[#e6e1f2] bg-white p-4 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
+              <div className="flex w-full flex-col gap-3 rounded-2xl border border-[#e4e4e7] bg-white p-4 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
                 <div className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5">
                   <Label>서버 주소</Label>
                   <InputField
@@ -1097,47 +1095,78 @@ export default function Onboarding({
                     value={serverUrl}
                     onChange={(v) => {
                       setServerUrl(v);
-                      const h = extractHost(v);
-                      setDbUrl(`postgres://withhuman_viewer@${h}:15432/withhuman?sslmode=require`);
-                      setWazuhManagerUrl(`https://${h}:55000`);
+                      setTestResult(null);
                     }}
-                    placeholder="https://<서버>:8080"
+                    placeholder="예: https://192.168.45.193:8080"
                   />
                   <Label>CA 인증서</Label>
                   <PemFilePicker value={caCertPath} loaded={!!caCertPem} onChange={setCaCertPath} onPickFile={handlePickPemFile} />
                   <Label>DB 주소</Label>
-                  <InputField mono value={dbUrl} onChange={setDbUrl} />
+                  <InputField
+                    mono
+                    value={dbUrl}
+                    onChange={(v) => {
+                      setDbUrl(v);
+                      setTestResult(null);
+                    }}
+                    placeholder="예: postgres://withhuman_viewer@<서버IP>:15432/withhuman?sslmode=require"
+                  />
                   <Label>사용자</Label>
-                  <InputField value={dbUser} onChange={setDbUser} />
+                  <InputField value={dbUser} onChange={setDbUser} placeholder="예: withhuman_viewer" />
                   <Label>데이터베이스</Label>
-                  <InputField value={dbName} onChange={setDbName} />
+                  <InputField value={dbName} onChange={setDbName} placeholder="예: withhuman" />
                   <Label>DB 비밀번호</Label>
-                  <InputField secure value={dbPassword} onChange={setDbPassword} />
+                  <InputField
+                    secure
+                    value={dbPassword}
+                    onChange={(v) => {
+                      setDbPassword(v);
+                      setTestResult(null);
+                    }}
+                    placeholder="서버 설치 시 출력된 DB 비밀번호"
+                  />
                 </div>
               </div>
 
-              <div className="flex w-full flex-col gap-3 rounded-2xl border border-[#e6e1f2] bg-white p-4 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
+              <div className="flex w-full flex-col gap-3 rounded-2xl border border-[#e4e4e7] bg-white p-4 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
                 <div className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5">
                   <Label>Admin 토큰</Label>
-                  <InputField mono secure value={adminToken} onChange={setAdminToken} placeholder="서버 설치 시 출력된 토큰" />
+                  <InputField
+                    mono
+                    secure
+                    value={adminToken}
+                    onChange={(v) => {
+                      setAdminToken(v);
+                      setTestResult(null);
+                    }}
+                    placeholder="서버 설치 시 출력된 Admin 토큰"
+                  />
                   <Label>Wazuh Manager</Label>
-                  <InputField mono value={wazuhManagerUrl} onChange={setWazuhManagerUrl} />
+                  <InputField
+                    mono
+                    value={wazuhManagerUrl}
+                    onChange={(v) => {
+                      setWazuhManagerUrl(v);
+                      setTestResult(null);
+                    }}
+                    placeholder="예: https://<서버IP>:55000 (선택)"
+                  />
                 </div>
 
                 <div className="flex items-center justify-between pt-1">
                   {testResult ? (
-                    <span className={cn("flex items-center gap-1.5 text-[12px] font-medium", testResult.ok ? "text-[#1f9a64]" : "text-[#e0436a]")}>
+                    <span className={cn("flex items-center gap-1.5 text-[12px] font-medium", testResult.ok ? "text-[#15803d]" : "text-[#b91c1c]")}>
                       {testResult.ok ? <Check className="size-3.5" /> : <CircleAlert className="size-3.5" />}
                       {testResult.message}
                     </span>
                   ) : (
-                    <span className="text-[12px] text-[#7a7091]">DB · /v1/admin/* · Wazuh 연동 확인</span>
+                    <span className="text-[12px] text-[#71717a]">DB · /v1/admin/* · Wazuh 연동 확인</span>
                   )}
                   <button
                     type="button"
                     disabled={testing || !dbUrl.trim()}
                     onClick={runDbaDbTest}
-                    className="h-8 rounded-lg border border-[#dcd6ee] bg-[#f4f2fa] px-3 text-[12.5px] font-medium text-[#3f2374] hover:bg-[#ebe8fc] disabled:opacity-40"
+                    className="h-8 rounded-lg border border-[#e4e4e7] bg-[#f4f4f5] px-3 text-[12.5px] font-medium text-[#18181b] hover:bg-[#f4f4f5] disabled:opacity-40"
                   >
                     {testing ? <Loader2 className="size-3.5 animate-spin" /> : "연결 확인"}
                   </button>
@@ -1149,13 +1178,13 @@ export default function Onboarding({
       </main>
 
       {/* Bottom navigation bar */}
-      <footer className="flex h-16 shrink-0 items-center justify-between border-t border-[#e6e1f2] bg-white/80 px-7 backdrop-blur-xs">
+      <footer className="flex h-16 shrink-0 items-center justify-between border-t border-[#e4e4e7] bg-white/80 px-7 backdrop-blur-xs">
         <div className="w-32">
           {stepIdx > 0 ? (
             <button
               type="button"
               onClick={goBack}
-              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#7a7091] hover:bg-[#f4f2fa] hover:text-[#2a1b49]"
+              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#71717a] hover:bg-[#f4f4f5] hover:text-[#18181b]"
             >
               <ChevronLeft className="size-4" />
               이전
@@ -1164,7 +1193,7 @@ export default function Onboarding({
             <button
               type="button"
               onClick={onCancel}
-              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#7a7091] hover:bg-[#f4f2fa] hover:text-[#2a1b49]"
+              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#71717a] hover:bg-[#f4f4f5] hover:text-[#18181b]"
             >
               <ChevronLeft className="size-4" />
               돌아가기
@@ -1177,7 +1206,7 @@ export default function Onboarding({
             <span
               key={s}
               className="size-2 rounded-full transition-colors"
-              style={{ background: i === stepIdx ? "#714bd0" : "#dcd6ee" }}
+              style={{ background: i === stepIdx ? "#18181b" : "#e4e4e7" }}
             />
           ))}
         </div>
@@ -1188,24 +1217,25 @@ export default function Onboarding({
               type="button"
               disabled={finishing}
               onClick={handleFinishEmployee}
-              className="h-8 rounded-lg bg-[#714bd0] px-4 text-[13px] font-semibold text-white shadow-xs hover:brightness-105 disabled:opacity-60"
+              className="h-8 rounded-lg bg-[#18181b] px-4 text-[13px] font-semibold text-white shadow-xs hover:brightness-105 disabled:opacity-60"
             >
               {finishing ? "훅 설치 중..." : "내 세션 열기"}
             </button>
           ) : step === "dba_db" ? (
             <button
               type="button"
+              disabled={!testResult?.ok}
               onClick={handleFinishDba}
-              className="h-8 rounded-lg bg-[#714bd0] px-4 text-[13px] font-semibold text-white shadow-xs hover:brightness-105"
+              className="h-8 rounded-lg bg-[#18181b] px-4 text-[13px] font-semibold text-white shadow-xs hover:brightness-105 disabled:opacity-40"
             >
               보안 콘솔 열기
             </button>
           ) : (
             <button
               type="button"
-              disabled={step === "emp_key" && !serverUrl.trim()}
+              disabled={step === "emp_key" && (!serverUrl.trim() || !meInfo)}
               onClick={goNext}
-              className="h-8 min-w-[84px] rounded-lg bg-[#714bd0] px-4 text-[13px] font-semibold text-white shadow-xs hover:brightness-105 disabled:opacity-40"
+              className="h-8 min-w-[84px] rounded-lg bg-[#18181b] px-4 text-[13px] font-semibold text-white shadow-xs hover:brightness-105 disabled:opacity-40"
             >
               다음
             </button>
@@ -1219,11 +1249,11 @@ export default function Onboarding({
 function SummaryLine({ icon: Icon, label, value, mono }: { icon: typeof Server; label: string; value: string; mono?: boolean }) {
   return (
     <div className="flex items-center justify-between py-2.5">
-      <span className="inline-flex items-center gap-2 text-[#7a7091]">
+      <span className="inline-flex items-center gap-2 text-[#71717a]">
         <Icon className="size-3.5" />
         {label}
       </span>
-      <span className={cn("font-semibold text-[#2a1b49]", mono && "font-mono text-[12.5px]")}>{value}</span>
+      <span className={cn("font-semibold text-[#18181b]", mono && "font-mono text-[12.5px]")}>{value}</span>
     </div>
   );
 }
@@ -1245,24 +1275,24 @@ function RoleChoice({
       onClick={onClick}
       className={cn(
         "flex w-full items-center gap-3.5 rounded-xl border px-3.5 py-3 text-left transition-colors",
-        selected ? "border-[#714bd0] bg-[#ebe8fc]/70" : "border-transparent bg-transparent hover:bg-[#f4f2fa]"
+        selected ? "border-[#18181b] bg-[#f4f4f5]/70" : "border-transparent bg-transparent hover:bg-[#f4f4f5]"
       )}
     >
       <span
         className={cn(
           "grid size-10 shrink-0 place-items-center rounded-xl",
-          selected ? "bg-[#714bd0] text-white" : "bg-[#f4f2fa] text-[#7a7091]"
+          selected ? "bg-[#18181b] text-white" : "bg-[#f4f4f5] text-[#71717a]"
         )}
       >
         {icon}
       </span>
       <div className="min-w-0 flex-1">
-        <span className="text-[14px] font-semibold text-[#2a1b49]">{title}</span>
+        <span className="text-[14px] font-semibold text-[#18181b]">{title}</span>
       </div>
       <span
         className={cn(
           "grid size-5 shrink-0 place-items-center rounded-full border",
-          selected ? "border-[#714bd0] bg-[#714bd0] text-white" : "border-[#dcd6ee] bg-white"
+          selected ? "border-[#18181b] bg-[#18181b] text-white" : "border-[#e4e4e7] bg-white"
         )}
       >
         {selected && <Check className="size-3" strokeWidth={3} />}
@@ -1274,15 +1304,15 @@ function RoleChoice({
 function ReadyRow({ icon: Icon, title, detail }: { icon: typeof Server; title: string; detail: string }) {
   return (
     <div className="flex items-center gap-3">
-      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#1f9a64]/15 text-[#1f9a64]">
+      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#15803d]/15 text-[#15803d]">
         <Check className="size-4" strokeWidth={2.8} />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#2a1b49]">
-          <Icon className="size-3.5 text-[#7a7091]" />
+        <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#18181b]">
+          <Icon className="size-3.5 text-[#71717a]" />
           {title}
         </div>
-        <div className="truncate font-mono text-[11.5px] text-[#7a7091]">{detail}</div>
+        <div className="truncate font-mono text-[11.5px] text-[#71717a]">{detail}</div>
       </div>
     </div>
   );
@@ -1302,7 +1332,7 @@ function PemFilePicker({
   return (
     <div className="flex items-center gap-2">
       <InputField mono value={value} onChange={onChange} placeholder="ca.pem 파일 선택 또는 경로 입력 (선택)" />
-      <label className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#dcd6ee] bg-[#f4f2fa] px-3 text-[12px] font-medium text-[#3f2374] hover:bg-[#ebe8fc]">
+      <label className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#e4e4e7] bg-[#f4f4f5] px-3 text-[12px] font-medium text-[#18181b] hover:bg-[#f4f4f5]">
         <FolderOpen className="size-3.5" />
         {loaded ? "로드됨" : "파일 선택"}
         <input
@@ -1317,7 +1347,7 @@ function PemFilePicker({
 }
 
 function Label({ children }: { children: React.ReactNode }) {
-  return <span className="text-right text-[12.5px] font-medium text-[#7a7091]">{children}</span>;
+  return <span className="text-right text-[12.5px] font-medium text-[#71717a]">{children}</span>;
 }
 
 function InputField({
@@ -1340,7 +1370,7 @@ function InputField({
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       className={cn(
-        "h-8 w-full min-w-0 rounded-lg border border-[#dcd6ee] bg-white px-2.5 text-[12.5px] text-[#2a1b49] outline-none focus:border-[#714bd0] focus:ring-2 focus:ring-[#714bd0]/15",
+        "h-8 w-full min-w-0 rounded-lg border border-[#e4e4e7] bg-white px-2.5 text-[12.5px] text-[#18181b] outline-none focus:border-[#18181b] focus:ring-2 focus:ring-[#18181b]/15",
         mono && "font-mono text-[12px]"
       )}
     />
