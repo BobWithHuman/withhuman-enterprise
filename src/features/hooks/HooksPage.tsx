@@ -1,6 +1,6 @@
-import { Check, Fingerprint, FolderOpen, KeyRound, Laptop, Loader2, RefreshCw } from "lucide-react";
+import { Check, Fingerprint, FolderOpen, KeyRound, Laptop, Loader2, RefreshCw, Unlink } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { BackendAdapter } from "@/api/client";
+import { cleanupAllLocalSetup, type BackendAdapter } from "@/api/client";
 import type { EmployeeOnboardingConfig, EngineMode, LocalHookAgent } from "@/api/types";
 import { AgentLogo } from "@/components/AgentLogo";
 import { Chip, EngineBadge, PageHeader, Panel } from "@/components/kit";
@@ -20,6 +20,7 @@ export default function HooksPage({
   const [savedKind, setSavedKind] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [hookError, setHookError] = useState<string | null>(null);
+  const [hookNotice, setHookNotice] = useState<string | null>(null);
   const [serverPingMs, setServerPingMs] = useState<number>(14);
 
   useEffect(() => {
@@ -108,6 +109,28 @@ export default function HooksPage({
     }
   };
 
+  const cleanupAll = async () => {
+    setBusy("cleanup-all");
+    setHookError(null);
+    setHookNotice(null);
+    try {
+      const res = await cleanupAllLocalSetup(false);
+      if (!res.ok) {
+        setHookError(res.message);
+      } else {
+        setHookNotice(res.message);
+        const next = await adapter.getLocalHooks();
+        setAgents(next);
+        onUpdateConfig?.({ ...config, agentFolders: {} });
+        setFolderDrafts({});
+      }
+    } catch (e) {
+      setHookError(`일괄 해제 실패: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const pingServer = async () => {
     setBusy("ping");
     const res = await adapter.testEmployeeServer(config.serverUrl);
@@ -135,6 +158,15 @@ export default function HooksPage({
       >
         <button
           type="button"
+          disabled={busy !== null}
+          onClick={() => void cleanupAll()}
+          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-deny/35 bg-deny/[0.06] px-2.5 text-[12px] font-medium text-deny hover:bg-deny/[0.12] disabled:opacity-50"
+        >
+          {busy === "cleanup-all" ? <Loader2 className="size-3.5 animate-spin" /> : <Unlink className="size-3.5" />}
+          전체 훅 · 환경변수 해제
+        </button>
+        <button
+          type="button"
           onClick={pingServer}
           className="inline-flex h-7 items-center gap-1.5 rounded-md border bg-secondary px-2.5 text-[12px] hover:bg-accent"
         >
@@ -148,6 +180,11 @@ export default function HooksPage({
           {hookError && (
             <div className="rounded-lg border border-deny/30 bg-deny/10 px-3.5 py-2.5 text-[12.5px] font-medium text-deny">
               {hookError}
+            </div>
+          )}
+          {hookNotice && (
+            <div className="rounded-lg border border-allow/30 bg-allow/10 px-3.5 py-2.5 text-[12.5px] font-medium text-allow">
+              {hookNotice}
             </div>
           )}
           {/* Endpoint identity & mode summary */}

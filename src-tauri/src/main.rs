@@ -1073,17 +1073,11 @@ fn run_hook_configure_sync(params: HookConfigureParams) -> HookConfigureResponse
         let _ = fs::create_dir_all(&dir);
         let p = dir.join("ca.pem");
         if fs::write(&p, pem).is_ok() {
-            #[cfg(target_os = "windows")]
-            {
-                let _ = silent_command("reg")
-                    .args(["add", r"HKCU\Environment", "/v", "SSL_CERT_FILE", "/t", "REG_SZ", "/d"])
-                    .arg(&p)
-                    .arg("/f")
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status();
-            }
+            // Do NOT set global SSL_CERT_FILE in HKCU\Environment: overriding OpenSSL's
+            // default CA bundle globally breaks non-WithHuman HTTPS calls (Anthropic/OpenAI/etc.)
+            // whenever a self-signed CA is used or the engine server is offline.
+            // Instead, pre-tool-use.py / withhuman_bridge.py load ~/.withhuman/ca.pem directly
+            // for engine traffic, and Claude's settings.json uses NODE_EXTRA_CA_CERTS (additive).
             ca_path = Some(p);
         }
     }
@@ -1208,7 +1202,9 @@ fn run_hook_configure_sync(params: HookConfigureParams) -> HookConfigureResponse
                                 }
                                 if let Some(ca) = &ca_path {
                                     let ca_str = ca.to_string_lossy().replace('\\', "/");
-                                    env_map.insert("SSL_CERT_FILE".into(), serde_json::json!(ca_str));
+                                    // Use NODE_EXTRA_CA_CERTS (additive) and remove any legacy SSL_CERT_FILE
+                                    // override so Claude/Python/curl can still verify public TLS certs.
+                                    env_map.remove("SSL_CERT_FILE");
                                     env_map.insert("NODE_EXTRA_CA_CERTS".into(), serde_json::json!(ca_str));
                                 }
                             }
@@ -1245,9 +1241,233 @@ fn run_hook_configure_sync(params: HookConfigureParams) -> HookConfigureResponse
     }
 }
 
+static ALLOW_CLOSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn strip_withhuman_claude_env(settings_path: &std::path::Path) {
+    let Ok(raw) = fs::read_to_string(settings_path) else {
+        return;
+    };
+    let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return;
+    };
+    let Some(obj) = val.as_object_mut() else {
+        return;
+    };
+    let mut changed = false;
+    let mut env_now_empty = false;
+    if let Some(env_map) = obj.get_mut("env").and_then(|v| v.as_object_mut()) {
+        for key in [
+            "WITHHUMAN_KEY",
+            "WITHHUMAN_CLIENT_ID",
+            "SSL_CERT_FILE",
+            "NODE_EXTRA_CA_CERTS",
+        ] {
+            if env_map.remove(key).is_some() {
+                changed = true;
+            }
+        }
+        env_now_empty = env_map.is_empty();
+    }
+    if changed {
+        if env_now_empty {
+            obj.remove("env");
+        }
+        if let Ok(pretty) = serde_json::to_string_pretty(&val) {
+            let _ = fs::write(settings_path, pretty);
+        }
+    }
+}
+
+#[cfg_attr(target_os = "windows", allow(dead_code))]
+fn strip_unix_shell_profile_text(raw: &str) -> (String, bool) {
+    let mut changed = false;
+    let mut kept = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        let is_wh_export = trimmed.starts_with("export WITHHUMAN_CLIENT_ID=")
+            || trimmed.starts_with("export WITHHUMAN_KEY=")
+            || ((trimmed.starts_with("export SSL_CERT_FILE=")
+                || trimmed.starts_with("export NODE_EXTRA_CA_CERTS="))
+                && trimmed.contains(".withhuman"));
+        if is_wh_export {
+            changed = true;
+            continue;
+        }
+        kept.push(line);
+    }
+    if !changed {
+        return (raw.to_string(), false);
+    }
+    let mut out = kept.join("\n");
+    if raw.ends_with('\n') && !out.is_empty() {
+        out.push('\n');
+    }
+    (out, true)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn strip_unix_shell_profiles(home: &std::path::Path) {
+    for name in [".zshrc", ".bashrc", ".bash_profile", ".profile"] {
+        let path = home.join(name);
+        if let Ok(raw) = fs::read_to_string(&path) {
+            let (updated, changed) = strip_unix_shell_profile_text(&raw);
+            if changed {
+                let _ = fs::write(&path, updated);
+            }
+        }
+    }
+}
+
+fn cleanup_all_hooks_sync(clear_credentials: bool) {
+    let home = user_home_dir();
+    let saved_folders_map = load_agent_folders();
+    let mut unique_folders: Vec<String> = Vec::new();
+    for folder in saved_folders_map.values() {
+        let trimmed = folder.trim();
+        if !trimmed.is_empty() && !unique_folders.iter().any(|f| f == trimmed) {
+            unique_folders.push(trimmed.to_string());
+        }
+    }
+
+    if let Some(script) = find_configure_py() {
+        let python = if cfg!(target_os = "windows") {
+            "python"
+        } else {
+            "python3"
+        };
+        let mut cmd = silent_command(python);
+        cmd.arg(&script)
+            .arg("--reset")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        for folder in &unique_folders {
+            cmd.arg(folder);
+        }
+        if let Ok(mut child) = cmd.spawn() {
+            let deadline = Instant::now() + std::time::Duration::from_secs(20);
+            loop {
+                match child.try_wait() {
+                    Ok(Some(_)) => break,
+                    Ok(None) if Instant::now() < deadline => {
+                        std::thread::sleep(std::time::Duration::from_millis(120));
+                    }
+                    _ => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Also clean per-profile agents (Hermes / OpenClaw) if present
+        if home.join(".hermes").join("plugins").join("withhuman").exists() {
+            run_silent_uninstall(python, &script, "hermes", None);
+        }
+        if home.join(".openclaw").join("withhuman-setup").exists() {
+            run_silent_uninstall(python, &script, "openclaw", None);
+        }
+    }
+
+    // Remove WithHuman-managed env entries from Claude settings.json (user & saved projects)
+    strip_withhuman_claude_env(&home.join(".claude").join("settings.json"));
+    for folder in &unique_folders {
+        strip_withhuman_claude_env(&PathBuf::from(folder).join(".claude").join("settings.json"));
+    }
+
+    // Clear saved per-agent folder tracking
+    let _ = fs::remove_file(home.join(".withhuman").join("agent-folders.json"));
+
+    if clear_credentials {
+        let _ = fs::remove_file(home.join(".config").join("withhuman").join("key"));
+        let _ = fs::remove_file(home.join(".withhuman").join("ca.pem"));
+    }
+
+    // Remove user-level persistent environment variables written by WithHuman
+    #[cfg(target_os = "windows")]
+    {
+        for var in [
+            "SSL_CERT_FILE",
+            "NODE_EXTRA_CA_CERTS",
+            "WITHHUMAN_KEY",
+            "WITHHUMAN_CLIENT_ID",
+        ] {
+            let _ = silent_command("reg")
+                .args(["delete", r"HKCU\Environment", "/v", var, "/f"])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+        // Broadcast WM_SETTINGCHANGE via .NET SetEnvironmentVariable so new shells see the removal
+        let _ = silent_command("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "foreach ($v in @('SSL_CERT_FILE','NODE_EXTRA_CA_CERTS','WITHHUMAN_KEY','WITHHUMAN_CLIENT_ID')) { [Environment]::SetEnvironmentVariable($v, $null, 'User') }",
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        strip_unix_shell_profiles(&home);
+    }
+}
+
+#[tauri::command]
+async fn cleanup_all_local_setup(clear_credentials: bool) -> HookConfigureResponse {
+    let res = tokio::task::spawn_blocking(move || {
+        cleanup_all_hooks_sync(clear_credentials);
+        HookConfigureResponse {
+            ok: true,
+            message: if clear_credentials {
+                "모든 에이전트 훅, 환경변수, 저장된 키·인증서를 해제했습니다.".into()
+            } else {
+                "모든 에이전트 훅과 환경변수를 해제했습니다.".into()
+            },
+            hooks: scan_local_hooks(),
+        }
+    })
+    .await;
+    res.unwrap_or_else(|e| HookConfigureResponse {
+        ok: false,
+        message: format!("일괄 해제 오류: {e}"),
+        hooks: scan_local_hooks(),
+    })
+}
+
+#[tauri::command]
+async fn exit_app(app: tauri::AppHandle, cleanup_hooks: bool, clear_credentials: Option<bool>) {
+    if cleanup_hooks {
+        let clear_creds = clear_credentials.unwrap_or(false);
+        let _ = tokio::task::spawn_blocking(move || cleanup_all_hooks_sync(clear_creds)).await;
+    }
+    ALLOW_CLOSE.store(true, std::sync::atomic::Ordering::SeqCst);
+    app.exit(0);
+}
+
 fn main() {
+    use tauri::Manager;
     let _ = rustls::crypto::ring::default_provider().install_default();
     tauri::Builder::default()
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if !ALLOW_CLOSE.load(std::sync::atomic::Ordering::SeqCst) {
+                    api.prevent_close();
+                    if let Some(wv) = window.app_handle().get_webview_window(window.label()) {
+                        let _ = wv.eval(
+                            "window.dispatchEvent(new CustomEvent('withhuman-close-requested'));",
+                        );
+                    }
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             detect_wazuh_identity,
             http_request,
@@ -1256,8 +1476,64 @@ fn main() {
             pg_load_devices,
             pg_load_marks,
             detect_local_hooks,
-            run_hook_configure
+            run_hook_configure,
+            cleanup_all_local_setup,
+            exit_app
         ])
         .run(tauri::generate_context!())
         .expect("error while running WithHuman Enterprise");
+}
+
+#[cfg(test)]
+mod cleanup_tests {
+    use super::*;
+
+    #[test]
+    fn strips_only_withhuman_env_from_claude_settings() {
+        let dir = std::env::temp_dir().join(format!("wh-test-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("settings.json");
+        fs::write(
+            &path,
+            r#"{"theme":"dark","env":{"WITHHUMAN_KEY":"whk_123","SSL_CERT_FILE":"/tmp/ca.pem","NODE_EXTRA_CA_CERTS":"/tmp/ca.pem","CUSTOM_VAR":"keep"}}"#,
+        )
+        .unwrap();
+        strip_withhuman_claude_env(&path);
+        let out: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(out["theme"], "dark");
+        assert_eq!(out["env"]["CUSTOM_VAR"], "keep");
+        assert!(out["env"].get("WITHHUMAN_KEY").is_none());
+        assert!(out["env"].get("SSL_CERT_FILE").is_none());
+        assert!(out["env"].get("NODE_EXTRA_CA_CERTS").is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn removes_empty_env_object_from_claude_settings() {
+        let dir = std::env::temp_dir().join(format!("wh-test-empty-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("settings.json");
+        fs::write(
+            &path,
+            r#"{"hooks":{},"env":{"WITHHUMAN_KEY":"whk_123","SSL_CERT_FILE":"/tmp/ca.pem"}}"#,
+        )
+        .unwrap();
+        strip_withhuman_claude_env(&path);
+        let out: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(out.get("env").is_none());
+        assert!(out.get("hooks").is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn strips_withhuman_exports_from_unix_shell_profile() {
+        let sample = "export PATH=\"$HOME/bin:$PATH\"\nexport WITHHUMAN_CLIENT_ID=\"dev/abc\"\nexport WITHHUMAN_KEY=\"whk_123\"\nexport SSL_CERT_FILE=\"/Users/a/.withhuman/ca.pem\"\nexport SSL_CERT_FILE=\"/etc/ssl/custom.pem\"\n";
+        let (out, changed) = strip_unix_shell_profile_text(sample);
+        assert!(changed);
+        assert!(out.contains("export PATH=\"$HOME/bin:$PATH\""));
+        assert!(out.contains("export SSL_CERT_FILE=\"/etc/ssl/custom.pem\""));
+        assert!(!out.contains("WITHHUMAN_CLIENT_ID"));
+        assert!(!out.contains("WITHHUMAN_KEY"));
+        assert!(!out.contains(".withhuman/ca.pem"));
+    }
 }

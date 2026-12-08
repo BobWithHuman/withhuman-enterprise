@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -7,21 +8,28 @@ import {
   Database,
   Fingerprint,
   KeyRound,
+  Loader2,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Power,
+  RefreshCw,
   RotateCcw,
   Route,
   Server,
   Shield,
   ShieldAlert,
+  ShieldCheck,
   Sun,
+  Trash2,
+  Unlink,
   Wrench,
+  X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import { getBackendAdapter, loadSavedConfig, saveConfig } from "@/api/client";
-import type { AppConfig, SessionRecord } from "@/api/types";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { cleanupAllLocalSetup, clearSavedConfig, exitDesktopApp, getBackendAdapter, saveConfig } from "@/api/client";
+import { ApiError, type AppConfig, type SessionRecord } from "@/api/types";
 import { clock, cn } from "@/lib/utils";
 import HooksPage from "@/features/hooks/HooksPage";
 import JevPage from "@/features/jev/JevPage";
@@ -101,6 +109,11 @@ export default function App() {
     }
   });
   const [showRail, setShowRail] = useState<boolean>(true);
+  const [showExitModal, setShowExitModal] = useState(false);
+  const [exitingMode, setExitingMode] = useState<null | "keep" | "cleanup" | "full">(null);
+  const [engineAlert, setEngineAlert] = useState<null | "unreachable" | "revoked">(null);
+  const [engineCleanupBusy, setEngineCleanupBusy] = useState(false);
+  const [engineCleanupNotice, setEngineCleanupNotice] = useState<string | null>(null);
   const [blockedSessions, setBlockedSessions] = useState<{ sessionId: string; host: string; title: string; employeeName: string; at: number }[]>([]);
   const [blockedIdx, setBlockedIdx] = useState(0);
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>(() => {
@@ -198,12 +211,236 @@ export default function App() {
     setDbaTab("sessions");
   };
 
+  const checkEmployeeEngineHealth = useCallback(async () => {
+    if (!config || config.role === "dba") {
+      setEngineAlert(null);
+      return;
+    }
+    const ping = await adapter.testEmployeeServer(config.serverUrl);
+    if (!ping.ok) {
+      setEngineAlert("unreachable");
+      return;
+    }
+    if (config.role === "employee" && config.userKey) {
+      try {
+        await adapter.verifyUserKey(config.serverUrl, config.userKey);
+      } catch (e) {
+        if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+          setEngineAlert("revoked");
+          return;
+        }
+      }
+    }
+    setEngineAlert(null);
+  }, [adapter, config]);
+
+  useEffect(() => {
+    if (!config || config.role === "dba" || showOnboarding) {
+      setEngineAlert(null);
+      return;
+    }
+    let cancelled = false;
+    const run = async () => {
+      if (!cancelled) await checkEmployeeEngineHealth();
+    };
+    const initial = setTimeout(() => void run(), 4000);
+    const timer = setInterval(() => void run(), 15000);
+    return () => {
+      cancelled = true;
+      clearTimeout(initial);
+      clearInterval(timer);
+    };
+  }, [checkEmployeeEngineHealth, config, showOnboarding]);
+
+  const handleEmergencyCleanup = async (clearCredentials: boolean) => {
+    setEngineCleanupBusy(true);
+    try {
+      const res = await cleanupAllLocalSetup(clearCredentials);
+      if (clearCredentials) {
+        clearSavedConfig();
+        setConfig(null);
+        setShowOnboarding(true);
+        setEngineAlert(null);
+      } else {
+        setEngineCleanupNotice(
+          res.ok
+            ? "로컬 훅과 환경변수를 해제했습니다. 엔진 서버가 다시 켜지면 '에이전트 훅' 탭에서 바로 재연동할 수 있습니다."
+            : res.message
+        );
+      }
+    } finally {
+      setEngineCleanupBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    const onCloseRequested = () => {
+      setShowExitModal(true);
+    };
+    window.addEventListener("withhuman-close-requested", onCloseRequested);
+    return () => window.removeEventListener("withhuman-close-requested", onCloseRequested);
+  }, []);
+
+  useEffect(() => {
+    if (!showExitModal || exitingMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowExitModal(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showExitModal, exitingMode]);
+
+  const handleConfirmExit = async (mode: "keep" | "cleanup" | "full") => {
+    if (exitingMode) return;
+    setExitingMode(mode);
+    try {
+      if (mode === "full") {
+        clearSavedConfig();
+      }
+      await exitDesktopApp(mode !== "keep", mode === "full");
+    } catch {
+      setExitingMode(null);
+    }
+  };
+
+  const exitModal = showExitModal ? (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+      onClick={() => {
+        if (!exitingMode) setShowExitModal(false);
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="wh-exit-modal-title"
+        className="w-full max-w-[460px] rounded-xl border border-border bg-card p-5 text-foreground shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-foreground">
+              <Power className="size-4" />
+            </span>
+            <div>
+              <h2 id="wh-exit-modal-title" className="text-[14.5px] font-semibold leading-snug">
+                WithHuman Enterprise 종료
+              </h2>
+              <p className="mt-0.5 text-[12px] text-muted-foreground">
+                종료 시 로컬 에이전트 훅과 환경변수 처리 방식을 선택하세요.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={!!exitingMode}
+            onClick={() => setShowExitModal(false)}
+            aria-label="닫기"
+            className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-40"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+
+        <p className="mt-3 rounded-lg border border-border bg-secondary/45 px-3 py-2 text-[12px] leading-relaxed text-muted-foreground">
+          엔진 서버를 함께 끌 예정이거나 사용을 중단한다면 <strong className="font-semibold text-foreground">훅 · 환경설정 해제</strong>를 선택하세요.
+          연동이 남은 채 서버가 종료되면 TLS 인증서·훅 오류로 에이전트가 멈출 수 있습니다.
+        </p>
+
+        <div className="mt-4 flex flex-col gap-2">
+          <button
+            type="button"
+            disabled={!!exitingMode}
+            onClick={() => void handleConfirmExit("keep")}
+            className="flex w-full items-start gap-3 rounded-lg border border-border bg-background p-3 text-left transition-colors hover:bg-secondary/70 disabled:opacity-60"
+          >
+            <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-md border border-border bg-card text-foreground">
+              {exitingMode === "keep" ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <ShieldCheck className="size-3.5" />
+              )}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] font-semibold text-foreground">
+                연동 유지하고 종료
+              </span>
+              <span className="mt-0.5 block text-[11.5px] leading-snug text-muted-foreground">
+                뷰어 창만 닫습니다. 엔진 서버가 계속 켜져 있다면 에이전트 감시가 그대로 유지됩니다.
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={!!exitingMode}
+            onClick={() => void handleConfirmExit("cleanup")}
+            className="flex w-full items-start gap-3 rounded-lg border border-amber-500/35 bg-amber-500/[0.06] p-3 text-left transition-colors hover:bg-amber-500/[0.12] disabled:opacity-60"
+          >
+            <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-md border border-amber-500/30 bg-card text-amber-600 dark:text-amber-400">
+              {exitingMode === "cleanup" ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Unlink className="size-3.5" />
+              )}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] font-semibold text-foreground">
+                {exitingMode === "cleanup" ? "훅 · 환경설정 해제 중..." : "훅 · 환경설정 해제하고 종료 (일시 중단)"}
+              </span>
+              <span className="mt-0.5 block text-[11.5px] leading-snug text-muted-foreground">
+                모든 에이전트 훅과 TLS·키 환경변수를 제거합니다. 저장된 서버·키 설정은 유지되어 엔진 재가동 시 바로 다시 연동할 수 있습니다.
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={!!exitingMode}
+            onClick={() => void handleConfirmExit("full")}
+            className="flex w-full items-start gap-3 rounded-lg border border-deny/35 bg-deny/[0.06] p-3 text-left transition-colors hover:bg-deny/[0.12] disabled:opacity-60"
+          >
+            <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-md border border-deny/30 bg-card text-deny">
+              {exitingMode === "full" ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="size-3.5" />
+              )}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] font-semibold text-deny">
+                {exitingMode === "full" ? "키 · 인증서 포함 완전 초기화 중..." : "키 · 인증서까지 완전 해제하고 종료"}
+              </span>
+              <span className="mt-0.5 block text-[11.5px] leading-snug text-muted-foreground">
+                에이전트 훅·환경변수·로컬 키·CA 인증서·저장 설정을 모두 삭제하고 단말을 초기 상태로 되돌립니다.
+              </span>
+            </span>
+          </button>
+        </div>
+
+        <div className="mt-4 flex justify-end">
+          <button
+            type="button"
+            disabled={!!exitingMode}
+            onClick={() => setShowExitModal(false)}
+            className="h-8 rounded-md border border-border bg-card px-3.5 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-40"
+          >
+            취소
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   if (!config || showOnboarding) {
     return (
-      <Onboarding
-        initialConfig={null}
-        onComplete={handleCompleteOnboarding}
-      />
+      <>
+        <Onboarding
+          initialConfig={null}
+          onComplete={handleCompleteOnboarding}
+        />
+        {exitModal}
+      </>
     );
   }
 
@@ -421,6 +658,75 @@ export default function App() {
           </div>
         )}
 
+        {/* Engine Unreachable / Key Revoked Warning Strip (Employee & Personal) */}
+        {!isDba && (engineAlert || engineCleanupNotice) && (
+          <div
+            className={cn(
+              "flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-[12px]",
+              engineCleanupNotice
+                ? "border-allow/30 bg-allow/[0.07] text-foreground"
+                : engineAlert === "revoked"
+                  ? "border-deny/35 bg-deny/[0.08] text-foreground"
+                  : "border-amber-500/35 bg-amber-500/[0.08] text-foreground"
+            )}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <AlertTriangle
+                className={cn(
+                  "size-4 shrink-0",
+                  engineCleanupNotice
+                    ? "text-allow"
+                    : engineAlert === "revoked"
+                      ? "text-deny"
+                      : "text-amber-600 dark:text-amber-400"
+                )}
+              />
+              <span className="leading-snug">
+                {engineCleanupNotice
+                  ? engineCleanupNotice
+                  : engineAlert === "revoked"
+                    ? "보안 담당자가 키를 회수했거나 인증이 만료되었습니다. 로컬 훅·환경변수를 해제해야 에이전트 오류를 방지할 수 있습니다."
+                    : "엔진 서버에 연결할 수 없습니다. 서버가 종료된 상태라면 로컬 훅·환경변수를 일시 해제해 에이전트를 정상 사용하세요."}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {engineCleanupNotice ? (
+                <button
+                  type="button"
+                  onClick={() => setEngineCleanupNotice(null)}
+                  className="h-7 rounded-md border border-border bg-card px-2.5 text-[11.5px] font-medium hover:bg-secondary"
+                >
+                  닫기
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={engineCleanupBusy}
+                    onClick={() => void checkEmployeeEngineHealth()}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2.5 text-[11.5px] font-medium hover:bg-secondary disabled:opacity-50"
+                  >
+                    <RefreshCw className="size-3" />
+                    재확인
+                  </button>
+                  <button
+                    type="button"
+                    disabled={engineCleanupBusy}
+                    onClick={() => void handleEmergencyCleanup(engineAlert === "revoked")}
+                    className={cn(
+                      "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-semibold text-white transition-opacity disabled:opacity-60",
+                      engineAlert === "revoked" ? "bg-deny hover:opacity-90" : "bg-amber-600 hover:opacity-90"
+                    )}
+                  >
+                    {engineCleanupBusy ? <Loader2 className="size-3 animate-spin" /> : <Unlink className="size-3" />}
+                    {engineAlert === "revoked" ? "로컬 훅 · 키 모두 해제" : "훅 · 환경변수 일시 해제"}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Active Page */}
         <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
           {isDba ? (
@@ -494,6 +800,7 @@ export default function App() {
           )}
         </main>
       </div>
+      {exitModal}
     </div>
   );
 }
