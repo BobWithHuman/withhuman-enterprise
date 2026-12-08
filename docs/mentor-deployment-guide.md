@@ -228,10 +228,10 @@ Wazuh 에이전트는 설치할 때 등록 비밀번호를 함께 넘깁니다.
 
 ```bash
 # Linux (Debian/Ubuntu)
-WAZUH_MANAGER='<서버>' WAZUH_REGISTRATION_PASSWORD='<비밀번호>' apt-get install -y wazuh-agent=4.14.*
+sudo WAZUH_MANAGER='<서버>' WAZUH_REGISTRATION_PASSWORD='<비밀번호>' apt-get install -y wazuh-agent=4.14.*
 ```
-```bat
-rem Windows (관리자 cmd)
+```powershell
+# Windows (관리자 PowerShell)
 msiexec.exe /i wazuh-agent-4.14.x.msi /q WAZUH_MANAGER='<서버>' WAZUH_REGISTRATION_PASSWORD='<비밀번호>'
 ```
 
@@ -275,7 +275,7 @@ sudo journalctl -u withhuman-server -n 50 --no-pager | grep -i wazuh
 
 공인 인증서나 사내 기업 PKI 인증서(직원 PC에 루트 CA가 이미 깔려 있는 경우)를 썼다면 이 단계는 필요 없습니다.
 
-`install.sh`가 만든 자체 CA(`/etc/withhuman/tls/ca.pem`)를 쓰는 환경에서는 사내 배포 도구(AD GPO, Intune, SCCM, Jamf, Ansible 등)로 직원 PC OS 신뢰 루트에 한 번만 넣어 두면 에이전트 훅과 뷰어 앱 모두 경고 없이 붙습니다. 서명에 쓰인 개인키 `ca.key`는 설치가 끝나자마자 삭제되므로 `ca.pem` 파일은 사내에 배포해도 안전합니다. 이 CA는 서버 자신의 이름으로만 인증서를 낼 수 있게 제한되어 있습니다. 서버 인증서가 만료되기 전에는 `sudo ./install.sh --renew-cert`로 보관된 CA에서 다시 발급하면 되고, PC에서 바꿀 것은 없습니다.
+`install.sh`가 만든 자체 CA(`/etc/withhuman/tls/ca.pem`)를 쓰는 환경에서는 사내 배포 도구(AD GPO, Intune, SCCM, Jamf, Ansible 등)로 직원 PC OS 신뢰 루트에 한 번만 넣어 두면 에이전트 훅과 뷰어 앱 모두 경고 없이 붙습니다. 개인키 `ca.key`는 서버의 `/etc/withhuman/tls/ca.key`에 root 전용으로 보관되며, 이 CA는 서버 자신의 이름으로만 인증서를 낼 수 있게 제한되어 있습니다. `ca.pem`은 공개 인증서라서 사내에 배포해도 안전합니다. 서버 인증서가 만료되기 전에는 `sudo ./install.sh --renew-cert`로 보관된 CA에서 다시 발급하면 되고, PC에서 바꿀 것은 없습니다.
 
 - Windows (AD GPO 또는 관리자 PowerShell)
   ```powershell

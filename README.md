@@ -64,8 +64,8 @@
 3. 설치가 끝나면 화면에 출력되는 **Collector 주소, PostgreSQL 주소, viewer 비밀번호, admin 토큰, Wazuh 에이전트 등록 비밀번호, CA 파일(`/etc/withhuman/tls/ca.pem`)**을 복사해 둡니다. Wazuh 에이전트는 이 등록 비밀번호가 있어야 서버에 붙습니다:
    ```bash
    # Linux (Debian/Ubuntu)
-   WAZUH_MANAGER='<서버>' WAZUH_REGISTRATION_PASSWORD='<비밀번호>' apt-get install -y wazuh-agent=4.14.*
-   # Windows (관리자 cmd)
+   sudo WAZUH_MANAGER='<서버>' WAZUH_REGISTRATION_PASSWORD='<비밀번호>' apt-get install -y wazuh-agent=4.14.*
+   # Windows (관리자 PowerShell)
    msiexec.exe /i wazuh-agent-4.14.x.msi /q WAZUH_MANAGER='<서버>' WAZUH_REGISTRATION_PASSWORD='<비밀번호>'
    ```
    서버 인증서는 `sudo ./install.sh --renew-cert`로 보관된 CA에서 다시 발급할 수 있고, PC에서 바꿀 것은 없습니다. CA는 서버 자신의 이름으로만 제한됩니다.
