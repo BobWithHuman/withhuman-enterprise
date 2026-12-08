@@ -901,7 +901,7 @@ export default function Onboarding({
                   <div className="flex items-center gap-2 rounded-lg bg-[#15803d]/12 px-3 py-2 text-[12px] font-medium text-[#15803d]">
                     <Check className="size-3.5 shrink-0" />
                     <span>
-                      인증됨 · {meInfo.employeeName} ({meInfo.user}) · 서버 모드 {meInfo.serverMode}
+                      인증됨 · {meInfo.employeeName} ({meInfo.user})
                     </span>
                   </div>
                 )}
