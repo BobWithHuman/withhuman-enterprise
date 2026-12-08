@@ -1150,16 +1150,6 @@ export default function Onboarding({
                     }}
                     placeholder="서버 설치 시 출력된 Admin 토큰"
                   />
-                  <Label>Wazuh Manager</Label>
-                  <InputField
-                    mono
-                    value={wazuhManagerUrl}
-                    onChange={(v) => {
-                      setWazuhManagerUrl(v);
-                      setTestResult(null);
-                    }}
-                    placeholder="선택 · 서버 내부 127.0.0.1:55000 동기화 (비워도 됨)"
-                  />
                 </div>
 
                 <div className="flex items-center justify-between pt-1">
@@ -1169,7 +1159,7 @@ export default function Onboarding({
                       {testResult.message}
                     </span>
                   ) : (
-                    <span className="text-[12px] text-[#71717a]">DB · /v1/admin/* · Wazuh 연동 확인</span>
+                    <span className="text-[12px] text-[#71717a]">DB · /v1/admin/* · Wazuh DB 동기화 확인</span>
                   )}
                   <button
                     type="button"
