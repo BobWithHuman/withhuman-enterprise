@@ -329,7 +329,7 @@ async fn connect_pg(params: &PgConnectParams) -> Result<tokio_postgres::Client, 
     {
         cfg.password(pw);
     }
-    let (ssl_mode, check) = address.plan(cfg.get_hosts())?;
+    let (ssl_mode, check) = address.plan(cfg.get_hosts(), cfg.get_hostaddrs())?;
     cfg.ssl_mode(ssl_mode);
     let host = cfg
         .get_hosts()
@@ -352,7 +352,7 @@ async fn connect_pg(params: &PgConnectParams) -> Result<tokio_postgres::Client, 
         return Ok(client);
     }
 
-    let resolved_ca = resolve_ca_pem(params.ca_pem.as_deref());
+    let resolved_ca = address.extra_ca(params.ca_pem.as_deref(), || resolve_ca_pem(None));
     let tls = address.connector(check, resolved_ca.as_deref())?;
     match cfg.connect(tls).await {
         Ok((client, connection)) => {

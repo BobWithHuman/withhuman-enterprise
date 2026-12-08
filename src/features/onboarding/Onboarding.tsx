@@ -1116,7 +1116,7 @@ export default function Onboarding({
                       setDbUrl(v);
                       setTestResult(null);
                     }}
-                    placeholder="예: postgres://withhuman_viewer@<서버IP>:15432/withhuman?sslmode=verify-full"
+                    placeholder="예: postgres://withhuman_viewer@<서버 이름>:15432/withhuman?sslmode=verify-full"
                   />
                   <Label>사용자</Label>
                   <InputField value={dbUser} onChange={setDbUser} placeholder="예: withhuman_viewer" />

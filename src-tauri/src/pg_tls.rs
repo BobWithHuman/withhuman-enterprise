@@ -89,8 +89,9 @@ impl Address {
 
     /// The handshake tokio-postgres runs, and what is checked of the certificate. Only an
     /// explicit `sslmode=disable` (or `prefer` towards this machine) can end up unencrypted.
-    pub fn plan(&self, hosts: &[Host]) -> Result<(SslMode, Check), String> {
-        let local = hosts.iter().all(on_this_machine);
+    /// `hostaddr` is where tokio-postgres really connects, so it counts as much as the host name.
+    pub fn plan(&self, hosts: &[Host], hostaddrs: &[IpAddr]) -> Result<(SslMode, Check), String> {
+        let local = hosts.iter().all(on_this_machine) && hostaddrs.iter().all(IpAddr::is_loopback);
         Ok(match self.mode.as_deref() {
             None | Some("allow" | "prefer") if local => (SslMode::Prefer, Check::None),
             None | Some("allow" | "prefer" | "require" | "verify-full") => {
@@ -104,6 +105,21 @@ impl Address {
                 ));
             }
         })
+    }
+
+    /// The CA PEM to add to the trusted roots. When the address names a CA file, only the
+    /// explicitly given PEM joins it; the home-folder fallback is used only without one.
+    pub fn extra_ca(
+        &self,
+        explicit: Option<&str>,
+        fallback: impl FnOnce() -> Option<String>,
+    ) -> Option<String> {
+        let explicit = explicit.filter(|s| !s.trim().is_empty());
+        match (explicit, self.root_file()) {
+            (Some(p), _) => Some(p.to_string()),
+            (None, Some(_)) => None,
+            (None, None) => fallback(),
+        }
     }
 
     /// The TLS for `check`, trusting the CA file the address names (or the system's CAs), plus
@@ -360,8 +376,8 @@ pub fn trouble(e: &tokio_postgres::Error, host: &str) -> Option<String> {
         if let Some(r) = c.downcast_ref::<rustls::Error>() {
             return Some(match r {
                 rustls::Error::InvalidCertificate(CertificateError::UnknownIssuer) => format!(
-                    "{host}의 인증서를 발급한 곳(CA)을 이 컴퓨터가 믿지 않습니다. 클라우드가 준 CA 파일을 \
-                     주소 끝에 &sslrootcert=파일경로 를 붙이거나 ca.pem을 불러 주세요."
+                    "{host}의 인증서를 발급한 곳(CA)을 이 컴퓨터가 믿지 않습니다. 서버 설치 때 받은 ca.pem을 \
+                     불러오거나 주소 끝에 &sslrootcert=파일경로 를 붙여 주세요."
                 ),
                 rustls::Error::InvalidCertificate(
                     CertificateError::NotValidForName
@@ -390,16 +406,37 @@ pub fn trouble(e: &tokio_postgres::Error, host: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    fn hosts(url: &str) -> Vec<Host> {
-        url.parse::<tokio_postgres::Config>()
-            .unwrap()
-            .get_hosts()
-            .to_vec()
-    }
-
     fn plan(url: &str) -> (SslMode, Check) {
         let a = Address::read(url);
-        a.plan(&hosts(&a.url)).unwrap()
+        let cfg = a.url.parse::<tokio_postgres::Config>().unwrap();
+        a.plan(cfg.get_hosts(), cfg.get_hostaddrs()).unwrap()
+    }
+
+    #[test]
+    fn hostaddr_counts_as_the_target() {
+        assert_eq!(
+            plan("postgres://localhost/wh?hostaddr=10.0.0.5"),
+            (SslMode::Require, Check::Full)
+        );
+        assert_eq!(
+            plan("postgres://localhost/wh?hostaddr=127.0.0.1"),
+            (SslMode::Prefer, Check::None)
+        );
+    }
+
+    #[test]
+    fn a_named_ca_file_is_exclusive() {
+        let fallback = || Some("HOME".to_string());
+        let file = Address::read("postgres://db/wh?sslrootcert=/tmp/ca.pem");
+        assert_eq!(file.extra_ca(None, fallback), None);
+        assert_eq!(
+            file.extra_ca(Some("GIVEN"), fallback).as_deref(),
+            Some("GIVEN")
+        );
+        let sys = Address::read("postgres://db/wh?sslrootcert=system");
+        assert_eq!(sys.extra_ca(None, fallback).as_deref(), Some("HOME"));
+        let none = Address::read("postgres://db/wh");
+        assert_eq!(none.extra_ca(None, fallback).as_deref(), Some("HOME"));
     }
 
     #[test]
@@ -457,7 +494,8 @@ mod tests {
             (SslMode::Require, Check::Ca)
         );
         let a = Address::read("postgres://db/wh?sslmode=strict");
-        assert!(a.plan(&hosts(&a.url)).is_err());
+        let cfg = a.url.parse::<tokio_postgres::Config>().unwrap();
+        assert!(a.plan(cfg.get_hosts(), cfg.get_hostaddrs()).is_err());
     }
 
     #[test]
