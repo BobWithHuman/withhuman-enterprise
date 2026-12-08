@@ -8,6 +8,7 @@ import {
   type EmployeeDevice,
   type EmployeeRequest,
   type EngineMode,
+  type JevConfigView,
   type LocalHookAgent,
   type McpServerSummary,
   type MeInfo,
@@ -17,9 +18,11 @@ import {
   type SessionMarkState,
   type SessionRecord,
   type ShadowRun,
+  type TestJevResponse,
   type ToolCall,
   type TopologyNode,
   type TriageState,
+  type UpdateJevPayload,
   type UserKeyRecord,
 } from "./types";
 
@@ -74,6 +77,12 @@ export interface BackendAdapter {
   issueUserKey(email: string, employeeName?: string, department?: string): Promise<{ key: string; record: UserKeyRecord }>;
   revokeKey(keyId: string): Promise<void>;
   revokeUserKeys(email: string): Promise<void>;
+
+  // Admin runtime Jev engine management (handoff section 6)
+  getJevConfig(): Promise<JevConfigView>;
+  testJevConfig(payload: UpdateJevPayload): Promise<TestJevResponse>;
+  updateJevConfig(payload: UpdateJevPayload): Promise<JevConfigView>;
+  resetJevConfig(): Promise<JevConfigView>;
 
   createRequest(input: {
     kind: RequestKind;
@@ -445,6 +454,22 @@ class MockBackendAdapter implements BackendAdapter {
     );
     return this.getLocalHooks();
   }
+
+  async getJevConfig(): Promise<JevConfigView> {
+    throw new Error("Mock 모드에서는 Jev 관리를 지원하지 않습니다.");
+  }
+
+  async testJevConfig(_payload: UpdateJevPayload): Promise<TestJevResponse> {
+    throw new Error("Mock 모드에서는 Jev 연결 테스트를 지원하지 않습니다.");
+  }
+
+  async updateJevConfig(_payload: UpdateJevPayload): Promise<JevConfigView> {
+    throw new Error("Mock 모드에서는 Jev 변경을 지원하지 않습니다.");
+  }
+
+  async resetJevConfig(): Promise<JevConfigView> {
+    throw new Error("Mock 모드에서는 Jev 초기화를 지원하지 않습니다.");
+  }
 }
 
 type TauriInvoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -456,11 +481,13 @@ function getTauriInvoke(): TauriInvoke | null {
 
 /**
  * Live HTTP + Tauri Native PostgreSQL adapter implementing `2026-12-08-viewer-handoff.md`:
- * - When running in Tauri desktop (`cargo run`), uses native Rust `http_request` (custom `ca.pem` TLS, no CORS)
- *   and `pg_test_connection` / `pg_load_snapshot` for direct PostgreSQL access.
- * - When running in browser, falls back to standard `fetch`.
+ * - Zero fallback to mock data: every screen reads directly from `withhuman-server` (`/v1/me/*`, `/v1/admin/*`, `/healthz`)
+ *   and PostgreSQL (`sessions`, `nodes`, `clients`, `edr_devices`, `session_marks`) via Tauri native Rust commands.
  */
-class HttpBackendAdapter extends MockBackendAdapter {
+class HttpBackendAdapter implements BackendAdapter {
+  private liveRequests: EmployeeRequest[] = [];
+  private liveMode: EngineMode = "shadow";
+
   constructor(
     private baseUrl: string,
     private bearerToken?: string,
@@ -468,9 +495,7 @@ class HttpBackendAdapter extends MockBackendAdapter {
     private dbUrl?: string,
     private dbPassword?: string,
     private caCertPem?: string
-  ) {
-    super();
-  }
+  ) {}
 
   private async nativeFetch(
     url: string,
@@ -530,9 +555,9 @@ class HttpBackendAdapter extends MockBackendAdapter {
 
   async testEmployeeServer(serverUrl: string): Promise<ConnectionTestResult> {
     try {
-      const res = await this.nativeFetch(`${serverUrl.replace(/\/$/, "")}/v1/health`);
+      const res = await this.nativeFetch(`${serverUrl.replace(/\/$/, "")}/healthz`);
       if (!res.ok) return { ok: false, latencyMs: res.latencyMs, message: `HTTP ${res.status}` };
-      return { ok: true, latencyMs: res.latencyMs, message: "withhuman-server 1.0.11 연결됨", serverVersion: "1.0.11", wazuhStatus: "active" };
+      return { ok: true, latencyMs: res.latencyMs, message: "withhuman-server 연결됨", serverVersion: "withhuman-server", wazuhStatus: "active" };
     } catch (e) {
       return {
         ok: false,
@@ -579,7 +604,7 @@ class HttpBackendAdapter extends MockBackendAdapter {
     const start = performance.now();
     const base = (params.engineApiUrl || this.baseUrl).replace(/\/$/, "");
     try {
-      const healthRes = await fetch(`${base}/v1/health`);
+      const healthRes = await fetch(`${base}/healthz`);
       const latencyMs = Math.round(performance.now() - start);
       if (!healthRes.ok) {
         return { ok: false, latencyMs, message: `서버 헬스체크 실패 (HTTP ${healthRes.status})` };
@@ -596,7 +621,7 @@ class HttpBackendAdapter extends MockBackendAdapter {
         ok: true,
         latencyMs,
         message: `서버 (${base.replace(/^https?:\/\//, "")}) · Admin API 연결 확인`,
-        serverVersion: "withhuman-server 1.0.11",
+        serverVersion: "withhuman-server",
         wazuhStatus: "active",
       };
     } catch (e) {
@@ -745,36 +770,226 @@ class HttpBackendAdapter extends MockBackendAdapter {
     }
   }
 
+  private mapServerCallFact(raw: Record<string, unknown>): ToolCall {
+    const decision = String(raw.decision ?? "ALLOW").toLowerCase();
+    const irreversible = Boolean(raw.irreversible);
+    const verdict: ToolCall["verdict"] =
+      decision === "deny"
+        ? "deny"
+        : decision === "review"
+          ? "review"
+          : irreversible
+            ? "irreversible"
+            : "allow";
+    const modeRaw = String(raw.mode ?? "shadow").toLowerCase();
+    const engineMode: EngineMode =
+      modeRaw === "enforce" || modeRaw === "record" ? modeRaw : "shadow";
+    const sessionId = String(raw.session ?? raw.sessionId ?? "");
+    const seq = Number(raw.seq ?? 0);
+    const clientId = String(raw.client ?? raw.clientId ?? "unknown");
+    const rawAt = Number(raw.at ?? Date.now());
+    const at = rawAt > 1e12 ? rawAt : rawAt * 1000;
+    const link = String(raw.link ?? "");
+    const cause: ToolCall["cause"] =
+      link === "segment" ? "segment" : link === "none" ? "none" : "request";
+
+    return {
+      id: `${sessionId}:${seq}`,
+      sessionId,
+      clientId,
+      employeeName: clientId,
+      host: clientId,
+      seq,
+      turnNo: 1,
+      at,
+      tool: String(raw.tool ?? raw.tool_name ?? "Tool"),
+      action: String(raw.prompt ?? raw.tool ?? raw.tool_name ?? "호출"),
+      target: String(raw.target ?? raw.brief ?? ""),
+      verdict,
+      engineMode,
+      cause,
+      causeSource: raw.cause ? String(raw.cause) : undefined,
+      driftScore: 0,
+      jevMs: 0,
+      rule: String(raw.rule ?? ""),
+      ran: Boolean(raw.ran ?? true),
+    };
+  }
+
+  private mapServerSession(raw: Record<string, unknown>, callsBySession: Map<string, ToolCall[]>): SessionRecord {
+    const id = String(raw.id ?? "");
+    const clientId = String(raw.client ?? raw.clientId ?? "unknown");
+    const modeRaw = String(raw.mode ?? "shadow").toLowerCase();
+    const engineMode: EngineMode =
+      modeRaw === "enforce" || modeRaw === "record" ? modeRaw : "shadow";
+    const rawCreated = Number(raw.created_at ?? raw.createdAt ?? Date.now());
+    const createdAt = rawCreated > 1e12 ? rawCreated : rawCreated * 1000;
+    const rawLast = Number(raw.last_at ?? raw.lastSeenAt ?? rawCreated);
+    const lastSeenAt = rawLast > 1e12 ? rawLast : rawLast * 1000;
+    const prompt = String(raw.prompt ?? raw.intent ?? id);
+    const intent = String(raw.intent ?? prompt);
+    const calls = callsBySession.get(id) ?? [];
+
+    return {
+      id,
+      clientId,
+      employeeName: clientId,
+      department: "사내",
+      departmentTag: "개발",
+      host: clientId,
+      agent: String(raw.agent ?? "claude-code"),
+      title: prompt || id,
+      folder: String(raw.cwd ?? raw.folder ?? ""),
+      engineMode,
+      createdAt,
+      lastSeenAt,
+      endedAt: null,
+      endReason: null,
+      turns: [
+        {
+          turnNo: 1,
+          prompt,
+          intent,
+          outcome: "",
+          calls,
+        },
+      ],
+    };
+  }
+
+  private pgParams() {
+    return {
+      db_url: this.dbUrl ?? "",
+      db_password: this.dbPassword ?? null,
+      ca_pem: this.caCertPem ?? null,
+    };
+  }
+
+  async getDevices(): Promise<EmployeeDevice[]> {
+    const invoke = getTauriInvoke();
+    if (!invoke || this.role !== "dba" || !this.dbUrl) return [];
+    const res = await invoke<{
+      ok: boolean;
+      error?: string | null;
+      devices: {
+        id: string;
+        employee_name: string;
+        department: string;
+        email: string;
+        host: string;
+        os: string;
+        serial: string;
+        wazuh_agent_id: string;
+        wazuh_status: string;
+        wazuh_last_seen: number;
+        agent?: string | null;
+        hook_version?: string | null;
+        registered: boolean;
+        registered_at?: number | null;
+        last_seen?: number | null;
+        stopped_at?: number | null;
+        stopped_by?: string | null;
+        stop_reason?: string | null;
+        stop_denied: number;
+        sessions_count: number;
+        calls_count: number;
+        deny_count: number;
+        review_count: number;
+      }[];
+    }>("pg_load_devices", { params: this.pgParams() });
+    if (!res.ok) return [];
+
+    const normMs = (v?: number | null) => (v ? (v > 1e12 ? v : v * 1000) : null);
+    return res.devices.map((d) => {
+      const wzStatus: EmployeeDevice["wazuh"]["status"] =
+        d.wazuh_status === "active" || d.wazuh_status === "disconnected" || d.wazuh_status === "pending"
+          ? d.wazuh_status
+          : "never_connected";
+      const state: EmployeeDevice["state"] = !d.registered
+        ? "unregistered"
+        : d.sessions_count > 0
+          ? "running"
+          : d.registered_at
+            ? "installed"
+            : "idle";
+      return {
+        id: d.id,
+        employeeName: d.employee_name,
+        department: d.department || "사내",
+        departmentTag: "개발",
+        email: d.email,
+        host: d.host,
+        os: d.os || "-",
+        serial: d.serial || "-",
+        wazuh: {
+          agentId: d.wazuh_agent_id || "-",
+          status: wzStatus,
+          version: "4.14",
+          managerHost: this.baseUrl.replace(/^https?:\/\//, "").split(":")[0] || "localhost",
+          lastKeepAlive: normMs(d.wazuh_last_seen) ?? 0,
+        },
+        agent: d.agent ?? null,
+        hookVersion: d.hook_version ?? null,
+        engineMode: this.liveMode,
+        state,
+        registeredAt: normMs(d.registered_at),
+        lastSeen: normMs(d.last_seen),
+        stopped: d.stopped_at
+          ? {
+              at: normMs(d.stopped_at) ?? Date.now(),
+              by: d.stopped_by || "admin",
+              reason: d.stop_reason || "관리자 차단",
+              denied: d.stop_denied,
+            }
+          : null,
+        projects: [],
+        sessionsCount: d.sessions_count,
+        callsCount: d.calls_count,
+        denyCount: d.deny_count,
+        reviewCount: d.review_count,
+        shadowCount: 0,
+      };
+    });
+  }
+
   async getSessions(scope?: { clientId?: string; since?: number }): Promise<SessionRecord[]> {
     const since = scope?.since ? `?since=${scope.since}` : "";
     if (this.role === "employee") {
       // Handoff section 3: GET /v1/me/sessions?since= with Bearer whk_…
-      return this.request<SessionRecord[]>(`/v1/me/sessions${since}`);
+      const [rawSessions, rawFacts] = await Promise.all([
+        this.request<Record<string, unknown>[]>(`/v1/me/sessions${since}`),
+        this.request<Record<string, unknown>[]>(`/v1/me/call-facts${since}`).catch(() => []),
+      ]);
+      const callsBySession = new Map<string, ToolCall[]>();
+      for (const f of rawFacts) {
+        const call = this.mapServerCallFact(f);
+        const list = callsBySession.get(call.sessionId) ?? [];
+        list.push(call);
+        callsBySession.set(call.sessionId, list);
+      }
+      return rawSessions.map((s) => this.mapServerSession(s, callsBySession));
     }
     const pgSnap = await this.loadPgSnapshot();
-    if (pgSnap) return pgSnap.sessions;
-    try {
-      const q = scope?.clientId ? `?client_id=${encodeURIComponent(scope.clientId)}` : since;
-      return await this.request<SessionRecord[]>(`/v1/sessions${q}`);
-    } catch {
-      return super.getSessions(scope);
-    }
+    if (!pgSnap) return [];
+    let list = pgSnap.sessions;
+    if (scope?.clientId) list = list.filter((s) => s.clientId === scope.clientId);
+    if (scope?.since) list = list.filter((s) => s.lastSeenAt >= scope.since!);
+    return list;
   }
 
   async getCalls(scope?: { clientId?: string; since?: number }): Promise<ToolCall[]> {
     const since = scope?.since ? `?since=${scope.since}` : "";
     if (this.role === "employee") {
       // Handoff section 3: GET /v1/me/call-facts?since= with Bearer whk_…
-      return this.request<ToolCall[]>(`/v1/me/call-facts${since}`);
+      const rawFacts = await this.request<Record<string, unknown>[]>(`/v1/me/call-facts${since}`);
+      return rawFacts.map((f) => this.mapServerCallFact(f));
     }
     const pgSnap = await this.loadPgSnapshot();
-    if (pgSnap) return pgSnap.calls;
-    try {
-      const q = scope?.clientId ? `?client_id=${encodeURIComponent(scope.clientId)}` : since;
-      return await this.request<ToolCall[]>(`/v1/call-facts${q}`);
-    } catch {
-      return super.getCalls(scope);
-    }
+    if (!pgSnap) return [];
+    let list = pgSnap.calls;
+    if (scope?.clientId) list = list.filter((c) => c.clientId === scope.clientId);
+    if (scope?.since) list = list.filter((c) => c.at >= scope.since!);
+    return list;
   }
 
   async getSessionGraph(sessionId: string): Promise<Record<string, unknown> | null> {
@@ -782,11 +997,11 @@ class HttpBackendAdapter extends MockBackendAdapter {
       // Handoff section 3: GET /v1/me/sessions/{id}/graph
       return this.request<Record<string, unknown>>(`/v1/me/sessions/${encodeURIComponent(sessionId)}/graph`);
     }
-    try {
-      return await this.request<Record<string, unknown>>(`/v1/sessions/${encodeURIComponent(sessionId)}/graph`);
-    } catch {
-      return super.getSessionGraph(sessionId);
-    }
+    const pgSnap = await this.loadPgSnapshot();
+    if (!pgSnap) return null;
+    const sess = pgSnap.sessions.find((s) => s.id === sessionId);
+    if (!sess) return null;
+    return { session: sess, calls: pgSnap.calls.filter((c) => c.sessionId === sessionId) };
   }
 
   async getSessionNode(sessionId: string, seq: number): Promise<Record<string, unknown> | null> {
@@ -794,112 +1009,265 @@ class HttpBackendAdapter extends MockBackendAdapter {
       // Handoff section 3: GET /v1/me/sessions/{id}/nodes/{seq}
       return this.request<Record<string, unknown>>(`/v1/me/sessions/${encodeURIComponent(sessionId)}/nodes/${seq}`);
     }
-    try {
-      return await this.request<Record<string, unknown>>(`/v1/sessions/${encodeURIComponent(sessionId)}/nodes/${seq}`);
-    } catch {
-      return super.getSessionNode(sessionId, seq);
-    }
+    return null;
   }
 
   async getSessionCalls(sessionIds: string[]): Promise<ToolCall[]> {
     if (this.role === "employee") {
-      // Handoff section 3: POST /v1/me/calls body {"sessions": [..]}
-      return this.request<ToolCall[]>("/v1/me/calls", {
+      // Handoff section 3: POST /v1/me/calls body {"sessions": [..]} -> { [sessionId]: [...] }
+      const grouped = await this.request<Record<string, Record<string, unknown>[]>>("/v1/me/calls", {
         method: "POST",
         body: JSON.stringify({ sessions: sessionIds }),
       });
+      const out: ToolCall[] = [];
+      for (const [sid, list] of Object.entries(grouped ?? {})) {
+        for (const item of list ?? []) {
+          out.push(this.mapServerCallFact({ ...item, session: sid }));
+        }
+      }
+      return out;
     }
-    try {
-      return await this.request<ToolCall[]>("/v1/calls", {
-        method: "POST",
-        body: JSON.stringify({ sessions: sessionIds }),
-      });
-    } catch {
-      return super.getSessionCalls(sessionIds);
+    const pgSnap = await this.loadPgSnapshot();
+    if (!pgSnap) return [];
+    const set = new Set(sessionIds);
+    return pgSnap.calls.filter((c) => set.has(c.sessionId));
+  }
+
+  async getShadowRuns(): Promise<ShadowRun[]> {
+    return [];
+  }
+
+  async getMcpServers(): Promise<McpServerSummary[]> {
+    return [];
+  }
+
+  async getSecrets(): Promise<SecretTrail[]> {
+    return [];
+  }
+
+  async getRequests(scope?: { clientId?: string }): Promise<EmployeeRequest[]> {
+    if (scope?.clientId) return this.liveRequests.filter((r) => r.clientId === scope.clientId);
+    return [...this.liveRequests];
+  }
+
+  async createRequest(input: {
+    kind: RequestKind;
+    clientId: string;
+    employeeName: string;
+    department: string;
+    departmentTag: DepartmentTag;
+    host: string;
+    target: string;
+    reason: string;
+  }): Promise<EmployeeRequest> {
+    const created: EmployeeRequest = {
+      id: `req-${Date.now().toString().slice(-4)}`,
+      ...input,
+      status: "pending",
+      createdAt: Date.now(),
+      resolvedAt: null,
+      resolvedBy: null,
+      responseNote: null,
+    };
+    this.liveRequests = [created, ...this.liveRequests];
+    return created;
+  }
+
+  async resolveRequest(
+    requestId: string,
+    status: Extract<RequestStatus, "approved" | "rejected">,
+    actor: string,
+    responseNote: string
+  ): Promise<EmployeeRequest> {
+    const idx = this.liveRequests.findIndex((r) => r.id === requestId);
+    if (idx < 0) throw new Error("요청을 찾을 수 없습니다.");
+    const next: EmployeeRequest = {
+      ...this.liveRequests[idx],
+      status,
+      resolvedAt: Date.now(),
+      resolvedBy: actor,
+      responseNote: responseNote.trim() || (status === "approved" ? "승인됨" : "반려됨"),
+    };
+    this.liveRequests[idx] = next;
+    if (status === "approved" && next.kind === "release_killswitch") {
+      await this.setDeviceStopped(next.clientId, false, actor, responseNote);
     }
+    return next;
   }
 
   async deleteDevice(deviceId: string): Promise<void> {
-    try {
-      await this.request(`/v1/admin/clients/${encodeURIComponent(deviceId)}`, { method: "DELETE" });
-    } catch {
-      // fallback
-    }
-    return super.deleteDevice(deviceId);
+    await this.request(`/v1/admin/clients/${encodeURIComponent(deviceId)}`, { method: "DELETE" });
   }
 
   async getUserKeys(): Promise<UserKeyRecord[]> {
-    try {
-      return await this.request<UserKeyRecord[]>("/v1/admin/keys");
-    } catch {
-      return super.getUserKeys();
-    }
+    const rows = await this.request<
+      {
+        key_id: string;
+        user: string;
+        created_at: number;
+        last_used_at?: number | null;
+        revoked_at?: number | null;
+        note?: string | null;
+      }[]
+    >("/v1/admin/keys");
+    return rows.map((r) => ({
+      keyId: r.key_id,
+      email: r.user,
+      employeeName: r.user.split("@")[0],
+      department: r.note || "사내",
+      prefix: `whk_${r.key_id.slice(0, 4)}••••`,
+      status: r.revoked_at ? "revoked" : "active",
+      createdAt: r.created_at,
+      lastUsedAt: r.last_used_at ?? null,
+      revokedAt: r.revoked_at ?? null,
+      clientsCount: 0,
+    }));
   }
 
   async issueUserKey(email: string, employeeName?: string, department?: string): Promise<{ key: string; record: UserKeyRecord }> {
-    try {
-      const data = await this.request<{ key: string; key_id?: string }>(`/v1/admin/users/${encodeURIComponent(email)}/keys`, {
+    const data = await this.request<{ key: string; key_id?: string; created_at?: number }>(
+      `/v1/admin/users/${encodeURIComponent(email)}/keys`,
+      {
         method: "POST",
-      });
-      const rec: UserKeyRecord = {
-        keyId: data.key_id ?? `key-${Date.now()}`,
-        email,
-        employeeName: employeeName || email.split("@")[0],
-        department: department || "미지정",
-        prefix: `${data.key.slice(0, 8)}••••`,
-        status: "active",
-        createdAt: Date.now(),
-        lastUsedAt: null,
-        revokedAt: null,
-        clientsCount: 0,
-      };
-      return { key: data.key, record: rec };
-    } catch {
-      return super.issueUserKey(email, employeeName, department);
-    }
+        body: JSON.stringify({ note: department || null }),
+      }
+    );
+    const rec: UserKeyRecord = {
+      keyId: data.key_id ?? `key-${Date.now()}`,
+      email,
+      employeeName: employeeName || email.split("@")[0],
+      department: department || "미지정",
+      prefix: `${data.key.slice(0, 8)}••••`,
+      status: "active",
+      createdAt: data.created_at ?? Date.now(),
+      lastUsedAt: null,
+      revokedAt: null,
+      clientsCount: 0,
+    };
+    return { key: data.key, record: rec };
   }
 
   async revokeKey(keyId: string): Promise<void> {
-    try {
-      await this.request(`/v1/admin/keys/${encodeURIComponent(keyId)}/revoke`, { method: "POST" });
-    } catch {
-      // fallback
-    }
-    return super.revokeKey(keyId);
+    await this.request(`/v1/admin/keys/${encodeURIComponent(keyId)}/revoke`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
   }
 
   async revokeUserKeys(email: string): Promise<void> {
-    try {
-      await this.request(`/v1/admin/users/${encodeURIComponent(email)}/revoke`, { method: "POST" });
-    } catch {
-      // fallback
-    }
-    return super.revokeUserKeys(email);
+    await this.request(`/v1/admin/users/${encodeURIComponent(email)}/revoke`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
   }
 
   async setDeviceStopped(deviceId: string, stopped: boolean, actor: string, reason: string): Promise<EmployeeDevice> {
-    try {
-      await this.request(`/v1/admin/clients/${encodeURIComponent(deviceId)}/stop`, {
-        method: "POST",
-        body: JSON.stringify({ stopped, actor: actor || null, reason: reason || null }),
-      });
-    } catch {
-      // fallback
+    await this.request(`/v1/admin/clients/${encodeURIComponent(deviceId)}/stop`, {
+      method: "POST",
+      body: JSON.stringify({ stopped, actor: actor || null, reason: reason || null }),
+    });
+    const list = await this.getDevices();
+    const found = list.find((d) => d.id === deviceId);
+    if (!found) throw new Error("단말을 찾을 수 없습니다.");
+    return found;
+  }
+
+  async setCallTriage(_callId: string, _triage: TriageState): Promise<void> {
+    // Triage state is managed per session via /v1/admin/sessions/{id}/mark
+  }
+
+  async getSessionMarks(): Promise<Record<string, SessionMarkState>> {
+    const invoke = getTauriInvoke();
+    if (!invoke || this.role !== "dba" || !this.dbUrl) return {};
+    const res = await invoke<{ ok: boolean; marks: Record<string, string> }>("pg_load_marks", {
+      params: this.pgParams(),
+    });
+    if (!res.ok) return {};
+    const out: Record<string, SessionMarkState> = {};
+    for (const [sid, st] of Object.entries(res.marks)) {
+      if (st === "reviewing" || st === "closed") out[sid] = st;
     }
-    return super.setDeviceStopped(deviceId, stopped, actor, reason);
+    return out;
   }
 
   async setSessionMark(sessionId: string, state: SessionMarkState, actor: string): Promise<void> {
-    try {
-      const coreState = state === "unhandled" ? null : state;
-      await this.request(`/v1/admin/sessions/${encodeURIComponent(sessionId)}/mark`, {
-        method: "POST",
-        body: JSON.stringify({ state: coreState, actor: actor || null }),
+    const coreState = state === "unhandled" ? null : state;
+    await this.request(`/v1/admin/sessions/${encodeURIComponent(sessionId)}/mark`, {
+      method: "POST",
+      body: JSON.stringify({ state: coreState, actor: actor || null }),
+    });
+  }
+
+  async deleteSession(_sessionId: string): Promise<void> {
+    // Not exposed over Collector HTTP in withhuman-server
+  }
+
+  async setEngineMode(mode: EngineMode): Promise<void> {
+    this.liveMode = mode;
+  }
+
+  async getLocalHooks(): Promise<LocalHookAgent[]> {
+    const invoke = getTauriInvoke();
+    if (!invoke) return [];
+    const rows = await invoke<
+      {
+        kind: string;
+        name: string;
+        found: boolean;
+        per_folder: boolean;
+        per_profile: boolean;
+        installed: boolean;
+        config_path?: string | null;
+      }[]
+    >("detect_local_hooks");
+    return rows.map((r) => ({
+      kind: r.kind,
+      name: r.name,
+      found: r.found,
+      perFolder: r.per_folder,
+      perProfile: r.per_profile,
+      installed: r.installed,
+      mode: this.liveMode,
+      scope: r.per_folder ? "all" : "device",
+      configPath: r.config_path ?? null,
+      folder: null,
+      installedAt: r.installed ? Date.now() : null,
+    }));
+  }
+
+  async updateLocalHook(
+    kind: string,
+    patch: Partial<Pick<LocalHookAgent, "installed" | "mode" | "scope" | "folder">>,
+    serverUrl: string,
+    userKey?: string
+  ): Promise<LocalHookAgent[]> {
+    const invoke = getTauriInvoke();
+    if (!invoke) return [];
+    if (patch.installed !== undefined) {
+      const res = await invoke<{ ok: boolean; message: string }>("run_hook_configure", {
+        params: {
+          agent: kind,
+          server_url: serverUrl || this.baseUrl,
+          user_key: userKey || this.bearerToken || null,
+          folder: patch.folder ?? null,
+          ca_pem: this.caCertPem ?? null,
+          uninstall: !patch.installed,
+        },
       });
-    } catch {
-      // fallback
+      if (!res.ok) throw new Error(res.message);
     }
-    return super.setSessionMark(sessionId, state, actor);
+    return this.getLocalHooks();
+  }
+
+  async installAllLocalHooks(mode: EngineMode, serverUrl: string, userKey?: string): Promise<LocalHookAgent[]> {
+    this.liveMode = mode;
+    const current = await this.getLocalHooks();
+    for (const a of current) {
+      if (a.found && !a.installed) {
+        await this.updateLocalHook(a.kind, { installed: true, mode }, serverUrl, userKey);
+      }
+    }
+    return this.getLocalHooks();
   }
 
   async getTopology(liveTargets?: {
@@ -907,48 +1275,144 @@ class HttpBackendAdapter extends MockBackendAdapter {
     wazuhManagerUrl?: string;
     dbUrl?: string;
   }): Promise<TopologyNode[]> {
-    const baseNodes = await super.getTopology(liveTargets);
     const engineUrl = (liveTargets?.engineApiUrl || this.baseUrl).replace(/\/$/, "");
-    const t0 = performance.now();
+    const clean = (u?: string) => (u ? u.replace(/^https?:\/\//, "").replace(/^postgres:\/\//, "").replace(/\/$/, "") : "-");
+
+    let engineNode: TopologyNode;
     try {
-      const res = await fetch(`${engineUrl}/v1/health`);
-      const ms = Math.round(performance.now() - t0);
-      const ok = res.ok;
-      return baseNodes.map((n) =>
-        n.id === "engine"
-          ? { ...n, status: ok ? "ok" : "degraded", latencyMs: ms, meta: ok ? "withhuman-server /v1/health OK" : `HTTP ${res.status}` }
-          : n
-      );
+      const res = await this.nativeFetch(`${engineUrl}/healthz`);
+      engineNode = {
+        id: "engine",
+        label: "WithHuman Engine",
+        host: clean(engineUrl),
+        version: "withhuman-server",
+        status: res.ok ? "ok" : "degraded",
+        latencyMs: res.latencyMs,
+        meta: res.ok ? "Collector /healthz OK" : `HTTP ${res.status}`,
+      };
     } catch {
-      return baseNodes.map((n) =>
-        n.id === "engine"
-          ? { ...n, status: "down", latencyMs: Math.round(performance.now() - t0), meta: "연결 불가 (오프라인)" }
-          : n
-      );
+      engineNode = {
+        id: "engine",
+        label: "WithHuman Engine",
+        host: clean(engineUrl),
+        version: "withhuman-server",
+        status: "down",
+        latencyMs: 0,
+        meta: "연결 불가",
+      };
     }
+
+    const nodes: TopologyNode[] = [engineNode];
+
+    const invoke = getTauriInvoke();
+    if (invoke && this.role === "dba" && this.dbUrl) {
+      const [pgRes, devRes] = await Promise.all([
+        invoke<{ ok: boolean; latency_ms: number; message: string; server_version?: string | null }>(
+          "pg_test_connection",
+          { params: this.pgParams() }
+        ).catch(() => null),
+        invoke<{ ok: boolean; edr_active: number; edr_total: number }>("pg_load_devices", {
+          params: this.pgParams(),
+        }).catch(() => null),
+      ]);
+
+      nodes.push({
+        id: "postgres",
+        label: "PostgreSQL",
+        host: clean(liveTargets?.dbUrl || this.dbUrl),
+        version: pgRes?.server_version || "PostgreSQL 16",
+        status: pgRes?.ok ? "ok" : "down",
+        latencyMs: pgRes?.latency_ms ?? 0,
+        meta: pgRes?.message || "연결 실패",
+      });
+
+      nodes.push({
+        id: "wazuh",
+        label: "Wazuh Manager",
+        host: clean(liveTargets?.wazuhManagerUrl || "127.0.0.1:55000"),
+        version: "4.14",
+        status: devRes?.ok && devRes.edr_total > 0 ? "ok" : "degraded",
+        latencyMs: 0,
+        meta: devRes?.ok ? `EDR ${devRes.edr_active}/${devRes.edr_total} active` : "동기화 대기",
+      });
+    }
+
+    return nodes;
+  }
+
+  private async jevRequest<T>(path: string, method: "GET" | "POST" | "PUT" | "DELETE", payload?: UpdateJevPayload): Promise<T> {
+    const url = `${this.baseUrl.replace(/\/$/, "")}${path}`;
+    const res = await this.nativeFetch(url, {
+      method,
+      bearerToken: this.bearerToken,
+      body: payload !== undefined ? JSON.stringify(payload) : undefined,
+    });
+    if (!res.ok) {
+      let detail = "";
+      try {
+        const parsed = JSON.parse(res.text) as { error?: string; message?: string };
+        detail = parsed.message || parsed.error || res.text;
+      } catch {
+        detail = res.text;
+      }
+      const friendly: Record<string, string> = {
+        admin_token_invalid: "Admin 토큰이 없거나 올바르지 않습니다.",
+        jev_admin_disabled: "서버에 런타임 Jev 관리 API가 활성화되어 있지 않습니다.",
+        insecure_jev_url: "프로덕션 환경에서는 https:// 또는 서버 로컬 http://127.0.0.1 주소만 허용됩니다.",
+        invalid_jev_url: "Jev URL 형식이 올바르지 않습니다 (쿼리·프래그먼트·사용자 정보 불가).",
+        api_key_required: "TypeSafe Jev에는 API 키가 필요합니다.",
+        invalid_api_key: "API 키에 허용되지 않는 문자(공백/비ASCII/제어문자)가 포함되어 있습니다.",
+        invalid_timeout: "타임아웃은 1~10000ms 사이여야 합니다.",
+        invalid_ca_cert: "CA 인증서 PEM 형식이 올바르지 않습니다.",
+        decision_unavailable: "엔진 내부 Decision 서비스에 연결할 수 없습니다.",
+      };
+      const codeKey = detail.trim();
+      throw new Error(friendly[codeKey] || (detail ? `HTTP ${res.status}: ${detail}` : `HTTP ${res.status}`));
+    }
+    return JSON.parse(res.text) as T;
+  }
+
+  async getJevConfig(): Promise<JevConfigView> {
+    return this.jevRequest<JevConfigView>("/v1/admin/jev", "GET");
+  }
+
+  async testJevConfig(payload: UpdateJevPayload): Promise<TestJevResponse> {
+    return this.jevRequest<TestJevResponse>("/v1/admin/jev/test", "POST", payload);
+  }
+
+  async updateJevConfig(payload: UpdateJevPayload): Promise<JevConfigView> {
+    return this.jevRequest<JevConfigView>("/v1/admin/jev", "PUT", payload);
+  }
+
+  async resetJevConfig(): Promise<JevConfigView> {
+    return this.jevRequest<JevConfigView>("/v1/admin/jev", "DELETE");
   }
 }
 
 const mockSingleton = new MockBackendAdapter();
 
 export function getBackendAdapter(config?: AppConfig | null): BackendAdapter {
-  if (config?.connectionMode === "live") {
+  if (config) {
     if (config.role === "dba") {
-      if (config.engineApiUrl || config.dbUrl) {
-        return new HttpBackendAdapter(
-          config.engineApiUrl || config.serverUrl,
-          config.adminToken,
-          "dba",
-          config.dbUrl,
-          config.dbPassword,
-          config.caCertPem
-        );
-      }
-    } else if (config.serverUrl) {
-      return new HttpBackendAdapter(config.serverUrl, config.userKey, "employee", undefined, undefined, config.caCertPem);
+      return new HttpBackendAdapter(
+        config.engineApiUrl || config.serverUrl,
+        config.adminToken,
+        "dba",
+        config.dbUrl,
+        config.dbPassword,
+        config.caCertPem
+      );
     }
+    return new HttpBackendAdapter(
+      config.serverUrl || "https://localhost:8080",
+      config.userKey,
+      "employee",
+      undefined,
+      undefined,
+      config.caCertPem
+    );
   }
-  return mockSingleton;
+  return new HttpBackendAdapter("https://localhost:8080", undefined, "employee");
 }
 
 const STORAGE_KEY = "withhuman.enterprise.config.v2";

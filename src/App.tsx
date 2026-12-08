@@ -3,8 +3,11 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Cpu,
   Database,
   Fingerprint,
+  KeyRound,
+  Laptop,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -22,12 +25,15 @@ import { getBackendAdapter, loadSavedConfig, saveConfig } from "@/api/client";
 import type { AppConfig, SessionRecord } from "@/api/types";
 import { clock, cn } from "@/lib/utils";
 import HooksPage from "@/features/hooks/HooksPage";
+import InventoryPage from "@/features/inventory/InventoryPage";
+import JevPage from "@/features/jev/JevPage";
+import KeysPage from "@/features/keys/KeysPage";
 import Onboarding from "@/features/onboarding/Onboarding";
 import RecordPage from "@/features/record/RecordPage";
 import DetectPage from "@/features/detect/DetectPage";
 import TopologyPage from "@/features/topology/TopologyPage";
 
-type DbaTab = "detect" | "sessions" | "topology";
+type DbaTab = "detect" | "sessions" | "topology" | "inventory" | "keys" | "jev";
 type EmployeeTab = "sessions" | "hooks";
 type Theme = "light" | "dark";
 
@@ -43,7 +49,12 @@ const DBA_GROUPS: { name: string; tint: string; items: { id: DbaTab; label: stri
   {
     name: "인프라 · 관리",
     tint: "var(--send)",
-    items: [{ id: "topology", label: "서버 · Wazuh", icon: Server }],
+    items: [
+      { id: "topology", label: "서버 · Wazuh", icon: Server },
+      { id: "inventory", label: "자산 인벤토리", icon: Laptop },
+      { id: "keys", label: "키 관리", icon: KeyRound },
+      { id: "jev", label: "Jev 엔진", icon: Cpu },
+    ],
   },
 ];
 
@@ -80,6 +91,7 @@ const z = (n: number) => String(n).padStart(2, "0");
 
 export default function App() {
   const [config, setConfig] = useState<AppConfig | null>(() => loadSavedConfig());
+  const [showOnboarding, setShowOnboarding] = useState(false);
   const [dbaTab, setDbaTab] = useState<DbaTab>("detect");
   const [empTab, setEmpTab] = useState<EmployeeTab>("sessions");
   const [jumpSessionId, setJumpSessionId] = useState<string | null>(null);
@@ -171,14 +183,14 @@ export default function App() {
   const handleCompleteOnboarding = (next: AppConfig) => {
     saveConfig(next);
     setConfig(next);
+    setShowOnboarding(false);
     setJumpSessionId(null);
     if (next.role === "dba") setDbaTab("detect");
     else setEmpTab("sessions");
   };
 
   const handleResetOnboarding = () => {
-    saveConfig(null);
-    setConfig(null);
+    setShowOnboarding(true);
   };
 
   const openSessionInDba = (sessionId: string) => {
@@ -186,8 +198,14 @@ export default function App() {
     setDbaTab("sessions");
   };
 
-  if (!config) {
-    return <Onboarding onComplete={handleCompleteOnboarding} />;
+  if (!config || showOnboarding) {
+    return (
+      <Onboarding
+        initialConfig={config}
+        onComplete={handleCompleteOnboarding}
+        onCancel={config ? () => setShowOnboarding(false) : undefined}
+      />
+    );
   }
 
   const isDba = config.role === "dba";
@@ -431,6 +449,28 @@ export default function App() {
                   bookmarkedIds={bookmarkedIds}
                   onToggleBookmark={toggleBookmark}
                   onOpenSession={openSessionInDba}
+                />
+              )}
+              {dbaTab === "inventory" && (
+                <InventoryPage
+                  adapter={adapter}
+                  actorName={config.actorName}
+                  sourceLabel={config.dbUrl.replace(/^postgres:\/\//, "")}
+                  demo={demo}
+                  onOpenSession={openSessionInDba}
+                />
+              )}
+              {dbaTab === "keys" && (
+                <KeysPage
+                  adapter={adapter}
+                  sourceLabel={config.engineApiUrl.replace(/^https?:\/\//, "")}
+                  demo={demo}
+                />
+              )}
+              {dbaTab === "jev" && (
+                <JevPage
+                  adapter={adapter}
+                  sourceLabel={config.engineApiUrl.replace(/^https?:\/\//, "")}
                 />
               )}
             </>

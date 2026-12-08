@@ -66,13 +66,15 @@ function extractHost(url: string): string {
 export default function Onboarding({
   initialConfig,
   onComplete,
+  onCancel,
 }: {
   initialConfig?: AppConfig | null;
   onComplete: (config: AppConfig) => void;
+  onCancel?: () => void;
 }) {
   const [role, setRole] = useState<UserRole>(initialConfig?.role ?? "personal");
   const [step, setStep] = useState<Step>("start");
-  const [connectionMode, setConnectionMode] = useState<"demo" | "live">(initialConfig?.connectionMode ?? "demo");
+  const [connectionMode] = useState<"demo" | "live">("live");
 
   // Personal (1.0.11) Jev state
   const [jevMode, setJevMode] = useState<"api" | "local">(
@@ -119,7 +121,7 @@ export default function Onboarding({
 
   // Employee state: user key (`whk_…`) verified via GET /v1/me
   const [userKey, setUserKey] = useState(
-    initialConfig && initialConfig.role === "employee" ? initialConfig.userKey : "whk_8a2f91c0demo"
+    initialConfig && initialConfig.role === "employee" ? initialConfig.userKey : ""
   );
   const [meInfo, setMeInfo] = useState<MeInfo | null>(null);
   const [keyError, setKeyError] = useState<{ status: number; message: string } | null>(null);
@@ -138,8 +140,9 @@ export default function Onboarding({
   const [agentFolders, setAgentFolders] = useState<Record<string, string>>(
     initialConfig && (initialConfig.role === "employee" || initialConfig.role === "personal") && initialConfig.agentFolders
       ? initialConfig.agentFolders
-      : { claude: "payment-core", cursor: "billing-api" }
+      : {}
   );
+  const [finishing, setFinishing] = useState(false);
 
   // DBA state: PG DB + admin token (handoff section 2)
   const [dbUrl, setDbUrl] = useState(
@@ -149,8 +152,8 @@ export default function Onboarding({
   );
   const [dbUser, setDbUser] = useState(initialConfig?.role === "dba" ? initialConfig.dbUser : "withhuman_viewer");
   const [dbName, setDbName] = useState(initialConfig?.role === "dba" ? initialConfig.dbName : "withhuman");
-  const [dbPassword, setDbPassword] = useState(initialConfig?.role === "dba" ? initialConfig.dbPassword : "••••••••");
-  const [adminToken, setAdminToken] = useState(initialConfig?.role === "dba" ? initialConfig.adminToken : "wha_admin_demo_token");
+  const [dbPassword, setDbPassword] = useState(initialConfig?.role === "dba" ? initialConfig.dbPassword : "");
+  const [adminToken, setAdminToken] = useState(initialConfig?.role === "dba" ? initialConfig.adminToken : "");
   const [wazuhManagerUrl, setWazuhManagerUrl] = useState(
     initialConfig?.role === "dba" ? initialConfig.wazuhManagerUrl : `https://${extractHost(serverUrl)}:55000`
   );
@@ -314,31 +317,45 @@ export default function Onboarding({
   };
 
   const handleFinishEmployee = async () => {
-    const chosen = localAgents.filter((a) => a.found && pickedAgents.has(a.kind)).map((a) => a.kind);
-    const cleanedFolders: Record<string, string> = {};
-    for (const kind of chosen) {
-      const f = (agentFolders[kind] ?? "").trim();
-      if (f) cleanedFolders[kind] = f;
-      await adapter.updateLocalHook(kind, { installed: true, mode: hookMode, folder: f || null }, serverUrl.trim(), userKey.trim());
+    if (finishing) return;
+    setFinishing(true);
+    try {
+      const chosen = localAgents.filter((a) => a.found && pickedAgents.has(a.kind)).map((a) => a.kind);
+      const cleanedFolders: Record<string, string> = {};
+      const hookErrors: string[] = [];
+      for (const kind of chosen) {
+        const f = (agentFolders[kind] ?? "").trim();
+        if (f) cleanedFolders[kind] = f;
+        try {
+          await adapter.updateLocalHook(kind, { installed: true, mode: hookMode, folder: f || null }, serverUrl.trim(), userKey.trim());
+        } catch (e) {
+          hookErrors.push(`${kind}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      if (hookErrors.length > 0) {
+        window.alert(`훅 설치 중 오류:\n${hookErrors.join("\n")}\n\n세션 화면의 '에이전트 훅' 탭에서 다시 설치할 수 있습니다.`);
+      }
+      const firstClient = meInfo?.clients[0];
+      onComplete({
+        role: "employee",
+        serverUrl: serverUrl.trim(),
+        userKey: userKey.trim(),
+        caCertPath: caCertPath.trim() || undefined,
+        caCertPem: caCertPem || undefined,
+        wazuhClientId: firstClient?.id ?? "",
+        wazuhAgentName: firstClient?.host ?? "",
+        employeeName: meInfo?.employeeName ?? "",
+        employeeEmail: meInfo?.user ?? "",
+        department: meInfo?.department ?? "사내",
+        departmentTag,
+        serverMode: hookMode,
+        selectedAgents: chosen,
+        agentFolders: cleanedFolders,
+        connectionMode,
+      });
+    } finally {
+      setFinishing(false);
     }
-    const firstClient = meInfo?.clients[0];
-    onComplete({
-      role: "employee",
-      serverUrl: serverUrl.trim(),
-      userKey: userKey.trim(),
-      caCertPath: caCertPath.trim() || undefined,
-      caCertPem: caCertPem || undefined,
-      wazuhClientId: firstClient?.id ?? "wz-0101",
-      wazuhAgentName: firstClient?.host ?? "MSKIM-MBP16",
-      employeeName: meInfo?.employeeName ?? "김민수",
-      employeeEmail: meInfo?.user ?? "minsu.kim@corp.internal",
-      department: meInfo?.department ?? "결제플랫폼팀",
-      departmentTag,
-      serverMode: hookMode,
-      selectedAgents: chosen,
-      agentFolders: cleanedFolders,
-      connectionMode,
-    });
   };
 
   const handleFinishDba = () => {
@@ -831,32 +848,6 @@ export default function Onboarding({
                   title="보안담당자 (DBA)"
                 />
               </div>
-
-              {role !== "personal" && (
-                <div className="flex items-center gap-2 text-[12px] text-[#7a7091]">
-                  <span>연동 모드</span>
-                  <div className="inline-flex rounded-lg border border-[#e6e1f2] bg-[#f4f2fa] p-0.5">
-                    {(
-                      [
-                        ["demo", "로컬 Mock"],
-                        ["live", "실제 서버 연결"],
-                      ] as const
-                    ).map(([k, label]) => (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() => setConnectionMode(k)}
-                        className={cn(
-                          "h-6 rounded-md px-2.5 text-[12px] font-medium transition-colors",
-                          connectionMode === k ? "bg-white text-[#2a1b49] shadow-xs" : "text-[#7a7091] hover:text-[#2a1b49]"
-                        )}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
             </>
           )}
 
@@ -1083,7 +1074,7 @@ export default function Onboarding({
                 <ReadyRow
                   icon={KeyRound}
                   title="사용자 인증 (/v1/me)"
-                  detail={`${meInfo?.employeeName ?? "김민수"} · ${meInfo?.user ?? "minsu.kim@corp.internal"} [${departmentTag}]`}
+                  detail={`${meInfo?.employeeName || "-"} · ${meInfo?.user || "미인증"} [${departmentTag}]`}
                 />
                 <ReadyRow icon={Wrench} title="에이전트 훅" detail={`${pickedAgents.size}개 에이전트 · 모드 ${hookMode}`} />
               </div>
@@ -1159,8 +1150,8 @@ export default function Onboarding({
 
       {/* Bottom navigation bar */}
       <footer className="flex h-16 shrink-0 items-center justify-between border-t border-[#e6e1f2] bg-white/80 px-7 backdrop-blur-xs">
-        <div className="w-24">
-          {stepIdx > 0 && (
+        <div className="w-32">
+          {stepIdx > 0 ? (
             <button
               type="button"
               onClick={goBack}
@@ -1169,7 +1160,16 @@ export default function Onboarding({
               <ChevronLeft className="size-4" />
               이전
             </button>
-          )}
+          ) : onCancel ? (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#7a7091] hover:bg-[#f4f2fa] hover:text-[#2a1b49]"
+            >
+              <ChevronLeft className="size-4" />
+              돌아가기
+            </button>
+          ) : null}
         </div>
 
         <div className="flex items-center gap-2">
@@ -1186,10 +1186,11 @@ export default function Onboarding({
           {step === "emp_ready" ? (
             <button
               type="button"
+              disabled={finishing}
               onClick={handleFinishEmployee}
-              className="h-8 rounded-lg bg-[#714bd0] px-4 text-[13px] font-semibold text-white shadow-xs hover:brightness-105"
+              className="h-8 rounded-lg bg-[#714bd0] px-4 text-[13px] font-semibold text-white shadow-xs hover:brightness-105 disabled:opacity-60"
             >
-              내 세션 열기
+              {finishing ? "훅 설치 중..." : "내 세션 열기"}
             </button>
           ) : step === "dba_db" ? (
             <button

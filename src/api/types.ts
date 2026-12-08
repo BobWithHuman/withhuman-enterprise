@@ -293,3 +293,33 @@ export class ApiError extends Error {
     this.name = "ApiError";
   }
 }
+
+/** Active Jev engine configuration returned by `GET/PUT/DELETE /v1/admin/jev`. */
+export interface JevConfigView {
+  provider: string;
+  mode: "typesafe" | "custom" | "none" | string;
+  url: string | null;
+  model: string;
+  timeout_ms: number | null;
+  api_key_set: boolean;
+  ca_cert_set: boolean;
+  source: "env" | "override" | string;
+}
+
+/** Request payload for `PUT /v1/admin/jev` and `POST /v1/admin/jev/test`. */
+export interface UpdateJevPayload {
+  url?: string | null;
+  model?: string | null;
+  api_key?: string | null;
+  timeout_ms?: number | null;
+  ca_cert_pem?: string | null;
+}
+
+/** Response returned by `POST /v1/admin/jev/test`. */
+export interface TestJevResponse {
+  ok: boolean;
+  url: string;
+  model: string;
+  latency_ms: number;
+  error?: string;
+}

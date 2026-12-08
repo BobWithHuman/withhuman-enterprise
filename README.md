@@ -14,25 +14,81 @@
 
 ---
 
-## 2. 클론 후 바로 빌드 및 실행 방법 (Windows / macOS / Linux 공통)
+## 2. 처음부터 끝까지 따라 하는 전체 빌드 · 실행 가이드 (A to Z)
+
+처음 보는 사람도 아래 순서대로 복사·붙여넣기만 하면 **중앙 서버 설치 → 뷰어 빌드 → 보안담당자/일반 직원 연동**까지 한 번에 끝낼 수 있습니다.
+
+### 2-0. 중앙 서버(`withhuman-server` + Wazuh) 준비 (Linux Ubuntu 22.04/24.04)
+
+#### 방법 A: 릴리스 패키지(tar.gz)로 설치 (권장)
+1. `BobWithHuman/withhuman-core` 릴리스(또는 Actions 아티팩트)에서 `withhuman-server-linux-x86_64.tar.gz`와 `.sha256`을 서버에 내려받습니다.
+2. 서버에서 압축을 풀고 설치 스크립트를 실행합니다:
+   ```bash
+   sha256sum -c withhuman-server-linux-x86_64.tar.gz.sha256
+   tar xzf withhuman-server-linux-x86_64.tar.gz
+
+   # (1) TypeSafe Jev API 사용 시 — 실행 후 Jev URL은 Enter, API 키 입력
+   sudo ./install.sh --with-wazuh --public-name <서버 IP 또는 도메인>
+
+   # (2) 로컬 Jev 서버(Ollaya 등 POST /v1/systemone 호환 서버) 사용 시
+   sudo ./install.sh --with-wazuh --public-name <서버 IP 또는 도메인> \
+     --jev-url http://127.0.0.1:<로컬Jev포트> --jev-model <모델명>
+   ```
+   > **참고**: 회사에 이미 공인/사내 인증서가 있으면 `--cert <cert.pem> --key <key.pem>`을 넘기면 자체 서명 CA 없이 바로 동작합니다.
+   > **업그레이드**: 새 버전을 받아 `sudo ./install.sh`만 다시 실행하면 기존 비밀번호·인증서·Wazuh 설정은 유지되고 바이너리만 교체·재시작됩니다.
+3. 설치가 끝나면 화면에 출력되는 **Collector 주소, PostgreSQL 주소, viewer 비밀번호, admin 토큰, CA 파일(`/etc/withhuman/tls/ca.pem`)**을 복사해 둡니다.
+4. 방화벽에서 **TCP `8080`, `15432`, `1514`, `1515`**만 열고, `55000`(Wazuh API) · `8081` · `8082` · `9000`은 닫아 둡니다.
+
+#### 방법 B: 소스에서 직접 Linux 서버 패키지 빌드하기
+`withhuman-core`(`feat/server-binary` 브랜치)에서 Rust `stable`(1.94+)로 직접 빌드할 수 있습니다:
+```bash
+POSTGRESQL_VERSION="=16.16.0" GITHUB_TOKEN="<GitHub토큰>" \
+  cargo build --locked -p withhuman-server --release --features bundled
+```
+빌드된 `target/release/withhuman-server`와 `deploy/server/{install.sh,wazuh.sh,withhuman-server.service,server.env.example}`를 한 폴더에 넣고 위와 동일하게 `sudo ./install.sh`를 실행합니다.
+
+---
+
+### 2-1. (사내망 자체 서명 인증서 사용 시) PC에 `ca.pem` 1회 신뢰 등록
+
+공인 인증서(`--cert`/`--key` 또는 Caddy)를 쓰면 **이 단계는 건너뜁니다.**
+사내망 프라이빗 IP 등 자체 서명 인증서라면 서버의 `/etc/withhuman/tls/ca.pem`을 사용자 PC로 복사해 한 번만 OS에 등록합니다(Wazuh 에이전트 배포 스크립트에 같이 넣으면 직원이 따로 할 일이 없습니다):
+
+* **Windows (PowerShell)**:
+  ```powershell
+  certutil -user -addstore Root ca.pem
+  # 관리자 권한 배포 시(팝업 없음): certutil -addstore -f Root ca.pem
+  ```
+* **macOS**:
+  ```bash
+  sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ca.pem
+  ```
+* **Linux (Ubuntu/Debian)**:
+  ```bash
+  sudo cp ca.pem /usr/local/share/ca-certificates/withhuman-ca.crt && sudo update-ca-certificates
+  ```
+
+---
+
+### 2-2. 뷰어 앱 클론, 빌드 및 실행 (Windows / macOS / Linux 공통)
 
 절대 경로 없이 프로젝트 루트에서 그대로 실행할 수 있습니다.
 
 ```bash
-git clone <레포지토리 URL>
-cd <레포지토리 폴더>
+git clone https://github.com/riksu12/withhuman_enterprise.git
+cd withhuman_enterprise
 npm install
 ```
 
-### 2-1. 한 번에 빌드하고 데스크톱 앱 실행 (권장)
+#### 한 번에 빌드하고 데스크톱 앱 실행 (권장)
 
 ```bash
 npm run app:run
 ```
 
-> 프론트엔드(`dist/`)를 자동 빌드한 뒤 Tauri 데스크톱 바이너리를 바로 실행합니다. 실제 AWS EC2 서버, PostgreSQL(`15432`), 자체 서명 `ca.pem` 연동 테스트에 이 명령어를 사용하세요.
+> 프론트엔드(`dist/`)를 자동 빌드한 뒤 Tauri 데스크톱 바이너리를 바로 실행합니다. 실제 중앙 서버, PostgreSQL(`15432`), 자체 서명 `ca.pem` 연동 테스트에 이 명령어를 사용하세요.
 
-### 2-2. 배포용 단독 바이너리만 빌드
+#### 배포용 단독 바이너리만 빌드
 
 ```bash
 npm run app:build
@@ -42,7 +98,7 @@ npm run app:build
 - Windows: `src-tauri/target/release/withhuman-enterprise.exe`
 - macOS / Linux: `src-tauri/target/release/withhuman-enterprise`
 
-### 2-3. 개발 모드 (UI 실시간 수정 + 데스크톱 앱)
+#### 개발 모드 (UI 실시간 수정 + 데스크톱 앱)
 
 ```bash
 # 터미널 1: 프론트엔드 개발 서버
@@ -52,27 +108,47 @@ npm run dev
 npm run app:dev
 ```
 
-> 브라우저에서만 UI를 미리 보려면 `npm run dev` 실행 후 `http://127.0.0.1:5173/`에 접속하면 됩니다. (단, 실제 PostgreSQL 직접 접속과 `ca.pem` 신뢰는 `npm run app:run` 데스크톱 앱에서 동작합니다.)
+---
+
+### 2-3. 처음 실행 후 테스트 순서 (보안담당자 → 일반 직원 → 확인)
+
+1. **보안담당자(DBA) 온보딩**:
+   - 역할에서 **보안담당자 (DBA)** 선택
+   - 서버 주소(`https://<서버>:8080`), DB 주소(`postgres://withhuman_viewer@<서버>:15432/withhuman?sslmode=require`), DB 비밀번호, Admin 토큰, (자체 서명 시 `파일 선택` 버튼으로 `ca.pem` 로드) 입력 → **연결 확인** 클릭
+   - 진입 후 **키 관리** 탭에서 테스트할 직원 이메일(예: `me@company.com`)로 **사용자 키(`whk_…`) 발급** 후 복사
+2. **일반 직원 온보딩 & 훅 설치**:
+   - 좌측 하단 **역할 · 온보딩 전환** → **일반 직원** 선택
+   - 서버 주소(`https://<서버>:8080`), 발급받은 `whk_…` 키 입력 → **키 확인** 통과
+   - 사용할 에이전트(예: Claude Code, Codex 등) 선택(전체 폴더 적용 시 폴더 칸 비워 두기) → **내 세션 열기** 클릭(자동으로 훅 설치 및 서버 기기 등록)
+   - *(Codex 사용 시 처음 1회 Codex 안에서 `/hooks` → WithHuman 훅 신뢰 필요)*
+3. **동작 확인**:
+   - 에이전트(Codex / Claude Code 등)에서 아무 명령 1번 실행
+   - **일반 직원 화면**: 새로고침 → **자기 세션과 판정 결과만** 표시됨 (타인 세션은 서버에서 404 차단)
+   - **보안담당자 화면**: **기록 · 전체 세션**에서 전체 직원 세션 확인, **자산 인벤토리**에서 등록된 PC와 Wazuh 매칭 상태 확인
 
 ---
 
-## 3. 사용자 키(`whk_…`) 발급 및 관리 방법
+## 3. 사용자 키(`whk_…`) 발급 및 관리 방법 (CLI)
 
 일반 직원은 DB 비밀번호나 Client ID를 직접 입력하지 않고, 보안담당자가 발급한 **사용자 키(`whk_…`)** 하나로 ① 에이전트 훅 설치(`--key`)와 ② 내 세션 기록 조회(`/v1/me/*`) 본인 인증을 처리합니다.
 
 ### 3-1. 사용자 키 발급 (서버 Admin 토큰 사용)
 
+> 서버 관리 API의 모든 `POST` 요청은 `Content-Type: application/json`과 JSON 본문(`{}`)이 필요합니다.
+
 **PowerShell (Windows):**
 ```powershell
 Invoke-RestMethod -Method Post `
   -Uri "https://<서버>:8080/v1/admin/users/직원@회사.com/keys" `
-  -Headers @{ Authorization = "Bearer <ADMIN_TOKEN>" }
+  -Headers @{ Authorization = "Bearer <ADMIN_TOKEN>" } `
+  -ContentType "application/json" -Body "{}"
 ```
 
 **curl (macOS / Linux):**
 ```bash
 curl -X POST "https://<서버>:8080/v1/admin/users/직원@회사.com/keys" \
-  -H "Authorization: Bearer <ADMIN_TOKEN>"
+  -H "Authorization: Bearer <ADMIN_TOKEN>" \
+  -H "Content-Type: application/json" -d '{}'
 ```
 
 응답 JSON의 `"key"` 값(`whk_…`)은 **발급 시 1회만 반환**되므로 복사해 직원에게 전달합니다.
@@ -86,11 +162,13 @@ curl "https://<서버>:8080/v1/admin/keys" \
 
 # 특정 키 해지 (즉시 HTTP 403 차단)
 curl -X POST "https://<서버>:8080/v1/admin/keys/<KEY_ID>/revoke" \
-  -H "Authorization: Bearer <ADMIN_TOKEN>"
+  -H "Authorization: Bearer <ADMIN_TOKEN>" \
+  -H "Content-Type: application/json" -d '{}'
 
 # 특정 직원의 모든 키 일괄 해지
 curl -X POST "https://<서버>:8080/v1/admin/users/직원@회사.com/revoke" \
-  -H "Authorization: Bearer <ADMIN_TOKEN>"
+  -H "Authorization: Bearer <ADMIN_TOKEN>" \
+  -H "Content-Type: application/json" -d '{}'
 ```
 
 ### 3-3. 직원 HTTP API 에러 처리 규격
