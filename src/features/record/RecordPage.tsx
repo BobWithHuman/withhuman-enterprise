@@ -59,7 +59,7 @@ export default function RecordPage({
   const lastSigRef = useRef<string>("");
   const pollingRef = useRef<boolean>(false);
 
-  const isDba = !forcedClientId;
+  const isDba = !employeeMode && !forcedClientId;
 
   const reloadSessions = useCallback(async (force = false) => {
     if (pollingRef.current && !force) return null;
