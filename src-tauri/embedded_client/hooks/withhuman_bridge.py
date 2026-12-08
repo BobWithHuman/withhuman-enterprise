@@ -33,6 +33,11 @@ import urllib.error
 import urllib.request
 import uuid
 
+if not os.environ.get("SSL_CERT_FILE"):
+    _ca = os.path.join(os.path.expanduser("~"), ".withhuman", "ca.pem")
+    if os.path.isfile(_ca):
+        os.environ["SSL_CERT_FILE"] = _ca
+
 # What an agent is told when WithHuman could not judge a call. It reaches the model, not a
 # person, so it says nothing of the engine's inner workings.
 BLOCKED = "WithHuman could not check this call, so it was blocked"

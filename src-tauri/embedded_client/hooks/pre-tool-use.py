@@ -55,6 +55,11 @@ import time
 import urllib.error
 import urllib.request
 
+if not os.environ.get("SSL_CERT_FILE"):
+    _ca = os.path.join(os.path.expanduser("~"), ".withhuman", "ca.pem")
+    if os.path.isfile(_ca):
+        os.environ["SSL_CERT_FILE"] = _ca
+
 SCRIPT_EXTENSIONS = (".py", ".sh", ".bash", ".zsh", ".js", ".mjs", ".cjs", ".ts", ".rb", ".pl", ".ps1")
 # The Collector keeps at most this many files, each cut to this many bytes.
 MAX_PROGRAMS = 8
