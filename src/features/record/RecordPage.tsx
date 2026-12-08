@@ -56,14 +56,24 @@ export default function RecordPage({
   const [folderFilter, setFolderFilter] = useState<string>("all");
   const [frameReady, setFrameReady] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const lastSigRef = useRef<string>("");
+  const pollingRef = useRef<boolean>(false);
 
   const isDba = !forcedClientId;
 
-  const reloadSessions = useCallback(async () => {
-    setApiError(null);
+  const reloadSessions = useCallback(async (force = false) => {
+    if (pollingRef.current && !force) return null;
+    pollingRef.current = true;
     try {
       const list = await adapter.getSessions(forcedClientId ? { clientId: forcedClientId } : undefined);
-      setSessions(list);
+      setApiError(null);
+      const sig = list
+        .map((s) => `${s.id}:${s.lastSeenAt}:${s.turns.reduce((n, t) => n + t.calls.length, 0)}:${s.title}`)
+        .join("|");
+      if (force || sig !== lastSigRef.current) {
+        lastSigRef.current = sig;
+        setSessions(list);
+      }
       return list;
     } catch (e) {
       if (e instanceof ApiError) {
@@ -72,15 +82,27 @@ export default function RecordPage({
         setApiError({ status: 503, message: "서버에서 세션을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요." });
       }
       return [];
+    } finally {
+      pollingRef.current = false;
     }
   }, [adapter, forcedClientId]);
 
   useEffect(() => {
-    reloadSessions().then((list) => {
+    lastSigRef.current = "";
+    reloadSessions(true).then((list) => {
+      if (!list) return;
       const target = (initialSessionId && list.find((s) => s.id === initialSessionId)) || list[0];
       if (target) setSelectedSessionId(target.id);
     });
   }, [reloadSessions, initialSessionId]);
+
+  // Auto-poll every 3 seconds so new sessions and tool calls appear live without flickering
+  useEffect(() => {
+    const timer = setInterval(() => {
+      void reloadSessions(false);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [reloadSessions]);
 
   // Folder list for employee view (configured folders + session folders)
   const employeeFolders = useMemo(() => {
@@ -137,7 +159,7 @@ export default function RecordPage({
       onDeleteSession: async (id) => {
         if (!isDba) return;
         await adapter.deleteSession(id);
-        const nextList = await reloadSessions();
+        const nextList = (await reloadSessions(true)) ?? [];
         const next = nextList[0] ?? null;
         setSelectedSessionId(next?.id ?? null);
         if (next) pushToViewer(next, nextList);
@@ -145,7 +167,7 @@ export default function RecordPage({
       onChangeMode: async (mode) => {
         await adapter.setEngineMode(mode);
         onModeChanged?.(mode);
-        const nextList = await reloadSessions();
+        const nextList = (await reloadSessions(true)) ?? [];
         const target = nextList.find((s) => s.id === selectedSessionId) ?? nextList[0] ?? null;
         if (target) pushToViewer(target, nextList);
       },
@@ -317,7 +339,7 @@ export default function RecordPage({
               </button>
             )}
             {apiError.status === 503 && (
-              <button type="button" onClick={() => reloadSessions()} className="inline-flex items-center gap-1 rounded-md bg-card px-2.5 py-1 text-[11.5px] font-semibold text-foreground shadow-2xs">
+              <button type="button" onClick={() => reloadSessions(true)} className="inline-flex items-center gap-1 rounded-md bg-card px-2.5 py-1 text-[11.5px] font-semibold text-foreground shadow-2xs">
                 <RefreshCw className="size-3" />
                 다시 시도
               </button>
