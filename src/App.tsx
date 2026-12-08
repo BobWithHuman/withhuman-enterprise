@@ -192,7 +192,7 @@ export default function App() {
 
   const isDba = config.role === "dba";
   const isPersonal = config.role === "personal";
-  const demo = config.connectionMode === "demo";
+  const demo = false;
   const currentBlocked = blockedSessions.length > 0 ? blockedSessions[blockedIdx % blockedSessions.length] : null;
 
   return (

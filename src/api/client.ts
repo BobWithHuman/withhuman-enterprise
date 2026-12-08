@@ -981,10 +981,26 @@ class HttpBackendAdapter extends MockBackendAdapter {
         const raw = await this.request<Record<string, unknown>[]>("/v1/admin/clients");
         return raw.map((c) => this.mapCoreClientRecord(c));
       } catch {
-        return super.getDevices();
+        return [];
       }
     }
-    return super.getDevices();
+    return [];
+  }
+
+  async getShadowRuns(): Promise<ShadowRun[]> {
+    return [];
+  }
+
+  async getMcpServers(): Promise<McpServerSummary[]> {
+    return [];
+  }
+
+  async getSecrets(): Promise<SecretTrail[]> {
+    return [];
+  }
+
+  async getRequests(): Promise<EmployeeRequest[]> {
+    return [];
   }
 
   async getSessions(scope?: { clientId?: string; since?: number }): Promise<SessionRecord[]> {
@@ -1011,7 +1027,7 @@ class HttpBackendAdapter extends MockBackendAdapter {
       const raw = await this.request<Record<string, unknown>[]>(`/v1/sessions${q}`);
       return raw.map((s) => this.mapCoreSession(s));
     } catch {
-      return super.getSessions(scope);
+      return [];
     }
   }
 
@@ -1029,7 +1045,7 @@ class HttpBackendAdapter extends MockBackendAdapter {
       const raw = await this.request<Record<string, unknown>[]>(`/v1/call-facts${q}`);
       return raw.map((c) => this.mapCoreCallFact(c));
     } catch {
-      return super.getCalls(scope);
+      return [];
     }
   }
 
@@ -1041,7 +1057,7 @@ class HttpBackendAdapter extends MockBackendAdapter {
     try {
       return await this.request<Record<string, unknown>>(`/v1/sessions/${encodeURIComponent(sessionId)}/graph`);
     } catch {
-      return super.getSessionGraph(sessionId);
+      return null;
     }
   }
 
@@ -1053,25 +1069,27 @@ class HttpBackendAdapter extends MockBackendAdapter {
     try {
       return await this.request<Record<string, unknown>>(`/v1/sessions/${encodeURIComponent(sessionId)}/nodes/${seq}`);
     } catch {
-      return super.getSessionNode(sessionId, seq);
+      return null;
     }
   }
 
   async getSessionCalls(sessionIds: string[]): Promise<ToolCall[]> {
     if (this.role === "employee") {
       // Handoff section 3: POST /v1/me/calls body {"sessions": [..]}
-      return this.request<ToolCall[]>("/v1/me/calls", {
+      const raw = await this.request<Record<string, unknown>[]>("/v1/me/calls", {
         method: "POST",
         body: JSON.stringify({ sessions: sessionIds }),
       });
+      return raw.map((c) => this.mapCoreCallFact(c));
     }
     try {
-      return await this.request<ToolCall[]>("/v1/calls", {
+      const raw = await this.request<Record<string, unknown>[]>("/v1/calls", {
         method: "POST",
         body: JSON.stringify({ sessions: sessionIds }),
       });
+      return raw.map((c) => this.mapCoreCallFact(c));
     } catch {
-      return super.getSessionCalls(sessionIds);
+      return [];
     }
   }
 
@@ -1089,7 +1107,7 @@ class HttpBackendAdapter extends MockBackendAdapter {
       const raw = await this.request<Record<string, unknown>[]>("/v1/admin/keys");
       return raw.map((k) => this.mapCoreKeyRecord(k));
     } catch {
-      return super.getUserKeys();
+      return [];
     }
   }
 
@@ -1192,26 +1210,25 @@ class HttpBackendAdapter extends MockBackendAdapter {
   }
 }
 
-const mockSingleton = new MockBackendAdapter();
-
 export function getBackendAdapter(config?: AppConfig | null): BackendAdapter {
-  if (config?.connectionMode === "live") {
-    if (config.role === "dba") {
-      if (config.engineApiUrl || config.dbUrl) {
-        return new HttpBackendAdapter(
-          config.engineApiUrl || config.serverUrl,
-          config.adminToken,
-          "dba",
-          config.dbUrl,
-          config.dbPassword,
-          config.caCertPem
-        );
-      }
-    } else if (config.serverUrl) {
-      return new HttpBackendAdapter(config.serverUrl, config.userKey, "employee", undefined, undefined, config.caCertPem);
-    }
+  if (config?.role === "dba") {
+    return new HttpBackendAdapter(
+      config.engineApiUrl || config.serverUrl || "",
+      config.adminToken,
+      "dba",
+      config.dbUrl,
+      config.dbPassword,
+      config.caCertPem
+    );
   }
-  return mockSingleton;
+  return new HttpBackendAdapter(
+    config?.serverUrl || "",
+    config && "userKey" in config ? config.userKey : undefined,
+    "employee",
+    undefined,
+    undefined,
+    config?.caCertPem
+  );
 }
 
 const STORAGE_KEY = "withhuman.enterprise.config.v2";

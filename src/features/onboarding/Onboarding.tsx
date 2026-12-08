@@ -72,7 +72,7 @@ export default function Onboarding({
 }) {
   const [role, setRole] = useState<UserRole>(initialConfig?.role ?? "personal");
   const [step, setStep] = useState<Step>("start");
-  const [connectionMode, setConnectionMode] = useState<"demo" | "live">(initialConfig?.connectionMode ?? "live");
+  const connectionMode = "live" as const;
 
   // Personal (1.0.11) Jev state
   const [jevMode, setJevMode] = useState<"api" | "local">(
@@ -159,40 +159,38 @@ export default function Onboarding({
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
 
   const adapter = getBackendAdapter(
-    connectionMode === "live"
-      ? role === "dba"
-        ? {
-            role: "dba",
-            serverUrl,
-            dbUrl,
-            dbUser,
-            dbName,
-            dbPassword,
-            adminToken,
-            caCertPath: caCertPath || undefined,
-            caCertPem: caCertPem || undefined,
-            engineApiUrl: serverUrl,
-            wazuhManagerUrl,
-            actorName: "보안담당자",
-            connectionMode: "live",
-          }
-        : {
-            role: "employee",
-            serverUrl,
-            userKey,
-            caCertPath: caCertPath || undefined,
-            caCertPem: caCertPem || undefined,
-            wazuhClientId: "",
-            wazuhAgentName: "",
-            employeeName: "",
-            employeeEmail: "",
-            department: "",
-            departmentTag,
-            serverMode: "enforce",
-            selectedAgents: [],
-            connectionMode: "live",
-          }
-      : null
+    role === "dba"
+      ? {
+          role: "dba",
+          serverUrl,
+          dbUrl,
+          dbUser,
+          dbName,
+          dbPassword,
+          adminToken,
+          caCertPath: caCertPath || undefined,
+          caCertPem: caCertPem || undefined,
+          engineApiUrl: serverUrl,
+          wazuhManagerUrl,
+          actorName: "보안담당자",
+          connectionMode: "live",
+        }
+      : {
+          role: "employee",
+          serverUrl,
+          userKey,
+          caCertPath: caCertPath || undefined,
+          caCertPem: caCertPem || undefined,
+          wazuhClientId: "",
+          wazuhAgentName: "",
+          employeeName: "",
+          employeeEmail: "",
+          department: "",
+          departmentTag,
+          serverMode: "enforce",
+          selectedAgents: [],
+          connectionMode: "live",
+        }
   );
 
   useEffect(() => {
@@ -309,7 +307,7 @@ export default function Onboarding({
       jevApiKey: jevMode === "api" ? jevApiKey.trim() : undefined,
       jevUrl: jevMode === "local" ? jevUrl.trim() : undefined,
       jevModel,
-      connectionMode: "demo",
+      connectionMode: "live",
     });
   };
 
@@ -831,32 +829,6 @@ export default function Onboarding({
                   title="보안담당자 (DBA)"
                 />
               </div>
-
-              {role !== "personal" && (
-                <div className="flex items-center gap-2 text-[12px] text-[#71717a]">
-                  <span>연동 모드</span>
-                  <div className="inline-flex rounded-lg border border-[#e4e4e7] bg-[#f4f4f5] p-0.5">
-                    {(
-                      [
-                        ["demo", "로컬 Mock"],
-                        ["live", "실제 서버 연결"],
-                      ] as const
-                    ).map(([k, label]) => (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() => setConnectionMode(k)}
-                        className={cn(
-                          "h-6 rounded-md px-2.5 text-[12px] font-medium transition-colors",
-                          connectionMode === k ? "bg-white text-[#18181b] shadow-xs" : "text-[#71717a] hover:text-[#18181b]"
-                        )}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
             </>
           )}
 
@@ -1194,7 +1166,7 @@ export default function Onboarding({
           ) : step === "dba_db" ? (
             <button
               type="button"
-              disabled={connectionMode === "live" && !testResult?.ok}
+              disabled={!testResult?.ok}
               onClick={handleFinishDba}
               className="h-8 rounded-lg bg-[#18181b] px-4 text-[13px] font-semibold text-white shadow-xs hover:brightness-105 disabled:opacity-40"
             >
@@ -1203,7 +1175,7 @@ export default function Onboarding({
           ) : (
             <button
               type="button"
-              disabled={step === "emp_key" && (!serverUrl.trim() || (connectionMode === "live" && !meInfo))}
+              disabled={step === "emp_key" && (!serverUrl.trim() || !meInfo)}
               onClick={goNext}
               className="h-8 min-w-[84px] rounded-lg bg-[#18181b] px-4 text-[13px] font-semibold text-white shadow-xs hover:brightness-105 disabled:opacity-40"
             >

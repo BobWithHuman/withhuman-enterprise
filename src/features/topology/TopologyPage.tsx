@@ -106,7 +106,7 @@ export default function TopologyPage({
         title="서버 · Wazuh"
         meta={
           <>
-            <SourceMeta label={config.engineApiUrl.replace(/^https?:\/\//, "")} demo={config.connectionMode === "demo"} at={lastChecked.getTime()} />
+            <SourceMeta label={config.engineApiUrl.replace(/^https?:\/\//, "")} demo={false} at={lastChecked.getTime()} />
             <span className="inline-flex items-center gap-1.5 rounded-full bg-allow/15 px-2.5 py-0.5 text-[11.5px] font-medium text-allow">
               <span className="relative flex size-1.5">
                 {liveAuto && <i className="absolute inset-0 animate-ping rounded-full bg-allow/70" />}
@@ -144,7 +144,7 @@ export default function TopologyPage({
           title="실시간 연동 현황"
           aside={
             <span className="tnum text-[11.5px] text-muted-foreground">
-              연결 모드: {config.connectionMode === "live" ? "실제 백엔드" : "프로토타입 데모"}
+              연결 모드: 실제 서버 연결
             </span>
           }
         >
