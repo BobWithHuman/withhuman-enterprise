@@ -1059,7 +1059,6 @@ fn run_hook_configure_sync(params: HookConfigureParams) -> HookConfigureResponse
     cmd.arg(&script)
         .arg("--agent")
         .arg(&params.agent)
-        .arg("--no-persist")
         .stdin(std::process::Stdio::null());
 
     if let (Ok(out_f), Some(err_f)) = (log_out, log_err) {
@@ -1080,11 +1079,12 @@ fn run_hook_configure_sync(params: HookConfigureParams) -> HookConfigureResponse
     }
 
     if params.uninstall {
-        cmd.arg("--uninstall");
+        cmd.arg("--no-persist").arg("--uninstall");
     } else {
         cmd.arg("--server").arg(params.server_url.trim());
         if let Some(key) = params.user_key.as_deref().filter(|s| !s.trim().is_empty()) {
             cmd.arg("--key").arg(key.trim());
+            cmd.env("WITHHUMAN_KEY", key.trim());
         }
     }
 

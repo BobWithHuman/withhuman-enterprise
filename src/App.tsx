@@ -142,7 +142,10 @@ export default function App() {
   useEffect(() => {
     if (!config || config.role !== "dba") return;
     const load = () => {
-      Promise.all([adapter.getCalls(), adapter.getSessions()]).then(([allCalls, allSessions]) => {
+      Promise.all([
+        adapter.getCalls().catch(() => []),
+        adapter.getSessions().catch(() => []),
+      ]).then(([allCalls, allSessions]) => {
         const sMap = new Map<string, SessionRecord>(allSessions.map((s) => [s.id, s]));
         const latestBySession = new Map<string, { sessionId: string; host: string; title: string; employeeName: string; at: number }>();
         for (const c of allCalls) {

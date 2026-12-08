@@ -59,20 +59,25 @@ export default function TopologyPage({
 
   const refresh = useCallback(async () => {
     setChecking(true);
-    const [nextNodes, nextDevices, nextSessions] = await Promise.all([
-      adapter.getTopology({
-        engineApiUrl: config.engineApiUrl,
-        wazuhManagerUrl: config.wazuhManagerUrl,
-        dbUrl: config.dbUrl,
-      }),
-      adapter.getDevices(),
-      adapter.getSessions(),
-    ]);
-    setNodes(nextNodes);
-    setDevices(nextDevices);
-    setSessions(nextSessions);
-    setLastChecked(new Date());
-    setChecking(false);
+    try {
+      const [nextNodes, nextDevices, nextSessions] = await Promise.all([
+        adapter
+          .getTopology({
+            engineApiUrl: config.engineApiUrl,
+            wazuhManagerUrl: config.wazuhManagerUrl,
+            dbUrl: config.dbUrl,
+          })
+          .catch(() => [] as TopologyNode[]),
+        adapter.getDevices().catch(() => [] as EmployeeDevice[]),
+        adapter.getSessions().catch(() => [] as SessionRecord[]),
+      ]);
+      setNodes(nextNodes);
+      setDevices(nextDevices);
+      setSessions(nextSessions);
+      setLastChecked(new Date());
+    } finally {
+      setChecking(false);
+    }
   }, [adapter, config.engineApiUrl, config.wazuhManagerUrl, config.dbUrl]);
 
   useEffect(() => {

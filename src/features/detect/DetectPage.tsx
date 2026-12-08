@@ -94,11 +94,25 @@ export default function DetectPage({
   const [expandedApprovals, setExpandedApprovals] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    Promise.all([adapter.getCalls(), adapter.getSessions(), adapter.getSessionMarks()]).then(([c, s, m]) => {
-      setCalls(c);
-      setSessions(s);
-      setMarks(m);
-    });
+    let alive = true;
+    const load = () => {
+      Promise.all([
+        adapter.getCalls().catch(() => [] as ToolCall[]),
+        adapter.getSessions().catch(() => [] as SessionRecord[]),
+        adapter.getSessionMarks().catch(() => ({} as Record<string, SessionMarkState>)),
+      ]).then(([c, s, m]) => {
+        if (!alive) return;
+        setCalls(c);
+        setSessions(s);
+        setMarks(m);
+      });
+    };
+    load();
+    const timer = setInterval(load, 5000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
   }, [adapter]);
 
   const now = Date.now();

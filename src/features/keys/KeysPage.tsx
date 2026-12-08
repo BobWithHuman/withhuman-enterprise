@@ -28,8 +28,17 @@ export default function KeysPage({
   const [issuedKey, setIssuedKey] = useState<{ email: string; key: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [keyError, setKeyError] = useState<string | null>(null);
 
-  const load = () => adapter.getUserKeys().then(setKeys);
+  const load = async () => {
+    try {
+      setKeyError(null);
+      const list = await adapter.getUserKeys();
+      setKeys(list);
+    } catch (e) {
+      setKeyError(e instanceof Error ? e.message : "키 목록 조회 실패");
+    }
+  };
 
   useEffect(() => {
     load();
@@ -39,14 +48,20 @@ export default function KeysPage({
     e.preventDefault();
     if (!email.trim()) return;
     setIssuing(true);
-    const { key } = await adapter.issueUserKey(email.trim(), name.trim(), dept.trim());
-    setIssuedKey({ email: email.trim(), key });
-    setEmail("");
-    setName("");
-    setDept("");
-    setCopied(false);
-    await load();
-    setIssuing(false);
+    setKeyError(null);
+    try {
+      const { key } = await adapter.issueUserKey(email.trim(), name.trim(), dept.trim());
+      setIssuedKey({ email: email.trim(), key });
+      setEmail("");
+      setName("");
+      setDept("");
+      setCopied(false);
+      await load();
+    } catch (err) {
+      setKeyError(err instanceof Error ? err.message : "키 발급 실패");
+    } finally {
+      setIssuing(false);
+    }
   };
 
   const handleCopy = () => {
@@ -58,9 +73,15 @@ export default function KeysPage({
 
   const handleRevoke = async (keyId: string) => {
     setBusyId(keyId);
-    await adapter.revokeKey(keyId);
-    await load();
-    setBusyId(null);
+    setKeyError(null);
+    try {
+      await adapter.revokeKey(keyId);
+      await load();
+    } catch (err) {
+      setKeyError(err instanceof Error ? err.message : "키 해지 실패");
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const activeCount = keys.filter((k) => k.status === "active").length;
@@ -79,6 +100,11 @@ export default function KeysPage({
       />
 
       <div className="scroll flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
+        {keyError && (
+          <div className="rounded-lg border border-deny/30 bg-deny/10 px-3.5 py-2.5 text-[12.5px] font-medium text-deny">
+            {keyError}
+          </div>
+        )}
         {/* Issue new employee key */}
         <Panel title="사용자 키 발급 (POST /v1/admin/users/{email}/keys)">
           <form onSubmit={handleIssue} className="flex flex-wrap items-center gap-2.5">

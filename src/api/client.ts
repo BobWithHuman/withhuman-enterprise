@@ -1036,6 +1036,35 @@ class HttpBackendAdapter implements BackendAdapter {
 
     const nodes: TopologyNode[] = [engineNode];
 
+    if (this.role === "dba" && this.bearerToken) {
+      const jevStart = performance.now();
+      try {
+        const jev = await this.getJevConfig();
+        const jevActive = jev.mode !== "none" && Boolean(jev.url || jev.provider);
+        nodes.push({
+          id: "jev",
+          label: "Jev 판정 엔진",
+          host: clean(jev.url || jev.provider || "미설정"),
+          version: jev.model || jev.provider || "-",
+          status: jevActive ? "ok" : "degraded",
+          latencyMs: Math.round(performance.now() - jevStart),
+          meta: jevActive
+            ? `${jev.provider} · ${jev.model || jev.mode}`
+            : "비활성화됨 (Jev 엔진 탭에서 설정)",
+        });
+      } catch {
+        nodes.push({
+          id: "jev",
+          label: "Jev 판정 엔진",
+          host: clean(engineUrl),
+          version: "-",
+          status: "degraded",
+          latencyMs: Math.round(performance.now() - jevStart),
+          meta: "상태 조회 불가",
+        });
+      }
+    }
+
     const invoke = getTauriInvoke();
     if (invoke && this.role === "dba" && this.dbUrl) {
       const [pgRes, devRes] = await Promise.all([
