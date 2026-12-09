@@ -86,6 +86,7 @@ export default function DetectPage({
   const [calls, setCalls] = useState<ToolCall[]>([]);
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
   const [marks, setMarks] = useState<Record<string, SessionMarkState>>({});
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [days, setDays] = useState(7);
   const [rankBy, setRankBy] = useState<RankBy>("session");
   const [kpiFilter, setKpiFilter] = useState<KpiKey | null>(null);
@@ -105,6 +106,7 @@ export default function DetectPage({
         setCalls(c);
         setSessions(s);
         setMarks(m);
+        setLoadError(demo ? null : adapter.snapshotError());
       });
     };
     load();
@@ -113,7 +115,7 @@ export default function DetectPage({
       alive = false;
       clearInterval(timer);
     };
-  }, [adapter]);
+  }, [adapter, demo]);
 
   const now = Date.now();
   const sessionMap = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
@@ -343,7 +345,7 @@ export default function DetectPage({
         title="보안 현황"
         meta={
           <>
-            <SourceMeta label={sourceLabel} demo={demo} at={now} />
+            <SourceMeta label={sourceLabel} demo={demo} at={now} error={loadError} />
             {kpiFilter && (
               <FilterChip
                 label={KPI_META.find((k) => k.key === kpiFilter)?.label ?? kpiFilter}

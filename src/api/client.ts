@@ -111,6 +111,8 @@ export interface BackendAdapter {
   getEngineMode(serverUrl: string, userKey: string): Promise<EngineMode | null>;
   /** Warnings from hook installs that succeeded with something left undone (device not registered); cleared when read. */
   takeHookWarnings(): string[];
+  /** The officer's last database read: its error, or null when it worked. */
+  snapshotError(): string | null;
   updateLocalHook(
     kind: string,
     patch: Partial<Pick<LocalHookAgent, "installed" | "mode" | "scope" | "folder">> & { team?: DepartmentTag | string },
@@ -155,6 +157,7 @@ class HttpBackendAdapter implements BackendAdapter {
   private liveMode: EngineMode = "shadow";
   private hookWarnings: string[] = [];
   /** One snapshot serves every screen asking within a few seconds (the top bar and the page poll it together). */
+  private lastSnapshotError: string | null = null;
   private snapshotCache: { at: number; value: Promise<{ sessions: SessionRecord[]; calls: ToolCall[] } | null> } | null = null;
 
   constructor(
@@ -417,6 +420,7 @@ class HttpBackendAdapter implements BackendAdapter {
     try {
       const snap = await invoke<{
         ok: boolean;
+        error?: string | null;
         sessions: {
           session_id: string;
           client_id: string;
@@ -453,7 +457,11 @@ class HttpBackendAdapter implements BackendAdapter {
           ca_pem: this.caCertPem ?? null,
         },
       });
-      if (!snap.ok) return null;
+      if (!snap.ok) {
+        this.lastSnapshotError = snap.error || "DB 연결 실패";
+        return null;
+      }
+      this.lastSnapshotError = null;
 
       const toMode = (m: string): EngineMode => (m === "shadow" || m === "record" ? m : "enforce");
       const toVerdict = (v: string): ToolCall["verdict"] =>
@@ -520,7 +528,8 @@ class HttpBackendAdapter implements BackendAdapter {
         ],
       }));
       return { sessions, calls };
-    } catch {
+    } catch (e) {
+      this.lastSnapshotError = e instanceof Error ? e.message : String(e);
       return null;
     }
   }
@@ -976,6 +985,10 @@ class HttpBackendAdapter implements BackendAdapter {
       return mode;
     }
     return null;
+  }
+
+  snapshotError(): string | null {
+    return this.lastSnapshotError;
   }
 
   takeHookWarnings(): string[] {

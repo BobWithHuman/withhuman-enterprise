@@ -136,13 +136,17 @@ export function StateBadge({ state }: { state: DeviceState }) {
   );
 }
 
-export function SourceMeta({ label, demo, at }: { label: string; demo?: boolean; at?: number | null }) {
+export function SourceMeta({ label, demo, at, error }: { label: string; demo?: boolean; at?: number | null; error?: string | null }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
-      <span className={cn("size-1.5 rounded-full", demo ? "bg-review" : "bg-allow")} />
+    <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] text-muted-foreground">
+      <span className={cn("size-1.5 shrink-0 rounded-full", error ? "bg-deny" : demo ? "bg-review" : "bg-allow")} />
       <span className="font-mono text-[11.5px]">{label}</span>
       {demo && <Chip className="bg-review/15 text-review">DEMO</Chip>}
-      {at && <span className="tnum opacity-75">· {ago(at)}</span>}
+      {error ? (
+        <span className="truncate text-deny" title={error}>· {error}</span>
+      ) : (
+        at && <span className="tnum opacity-75">· {ago(at)}</span>
+      )}
     </span>
   );
 }
