@@ -83,6 +83,27 @@ CA 인증서        /home/<나>/withhuman-ca.pem (보안담당자 앱에 넣음)
 
 11435(Jev)와 55000(Wazuh API)은 열지 않습니다. ufw가 아닌 방화벽(클라우드 보안 그룹 등)은 직접 엽니다.
 
+### 판정 모델(Jev)을 다른 GPU 서버에서 돌릴 때
+
+엔진은 다른 서버의 Jev에 https로만 붙습니다. `jev-setup.sh`가 GPU 서버에 Ollaya와 모델을 깔고, 그 앞에 https 입구(nginx, 포트 11443)와 그 서버용 인증서, 접속 키를 만듭니다. 키가 없는 요청은 401로 거절합니다.
+
+```bash
+# GPU 서버
+sudo bash withhuman-pilot/jev-setup.sh --public-name 192.168.0.20
+```
+
+끝에 Jev 주소, 키, `~/withhuman-jev-ca.pem`과 엔진 서버에서 칠 명령이 나옵니다. CA 파일을 엔진 서버로 복사한 뒤 실행합니다.
+
+```bash
+# 엔진 서버
+sudo bash withhuman-pilot/server-setup.sh --public-name 192.168.0.10 \
+  --jev-url https://192.168.0.20:11443 --jev-key <키> --jev-ca withhuman-jev-ca.pem
+```
+
+- GPU 서버 방화벽은 TCP 11443만 엽니다(엔진 서버에서만 오면 됨). 11435는 열지 않습니다.
+- 키와 인증서는 GPU 서버의 `/etc/withhuman-jev/`에 있습니다. 다시 실행해도 그대로 둡니다.
+- 엔진 서버를 이미 한 대 구성으로 설치했다면 `server-setup.sh`를 다시 실행해도 Jev 주소는 바뀌지 않습니다. 보안담당자 앱의 **Jev 엔진** 화면에서 주소, 키, CA를 바꿉니다.
+
 ## 2. 직원 키 발급 (한 사람당 한 번)
 
 서버에서 실행합니다.
