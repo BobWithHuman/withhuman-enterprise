@@ -9,7 +9,7 @@
 
 설치는 이 순서로 세 곳에서 합니다. 파일은 모두 [v1.0.3 릴리스](https://github.com/BobWithHuman/withhuman-enterprise/releases/tag/v1.0.3)에 있습니다.
 
-## ① 서버 (처음 한 번)
+## ① 서버
 
 Ubuntu x86_64 서버에서 [`withhuman-pilot-kit.zip`](https://github.com/BobWithHuman/withhuman-enterprise/releases/download/v1.0.3/withhuman-pilot-kit.zip)을 받아 실행합니다. `192.168.0.10` 자리에 직원 PC가 접속할 서버 주소를 넣습니다.
 
@@ -30,7 +30,7 @@ CA 인증서        /home/me/withhuman-ca.pem   ← 보안담당자 앱에 넣�
 
 방화벽에서 TCP 8080, 15432, 1514, 1515를 엽니다.
 
-## ② 직원 PC (한 사람씩)
+## ② 직원 PC
 
 서버에서 그 직원의 키를 만듭니다.
 
