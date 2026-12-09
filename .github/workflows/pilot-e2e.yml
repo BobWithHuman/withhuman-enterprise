@@ -1,0 +1,174 @@
+# Runs the pilot workstation scripts for real on Windows (Windows PowerShell 5.1) and macOS,
+# against pilot/test/mock_server.py behind a self-signed CA, as an employee would: unpack the
+# bundle, install with a key, run the Claude hook as Claude runs it, stop the server and run it
+# again, then uninstall.
+name: Pilot scripts end to end
+
+on:
+  push:
+    paths: ["pilot/**", "src-tauri/embedded_client/**", ".github/workflows/pilot-e2e.yml"]
+  pull_request:
+    paths: ["pilot/**", "src-tauri/embedded_client/**", ".github/workflows/pilot-e2e.yml"]
+  workflow_dispatch:
+
+env:
+  PILOT_KEY: whk_0123456789abcdef_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+
+jobs:
+  bundle:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: CA and server certificate (localhost)
+        run: |
+          set -eu
+          mkdir out
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=WithHuman Pilot Test CA" \
+            -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+            -keyout ca.key -out out/ca.pem
+          openssl req -newkey rsa:2048 -nodes -subj "/CN=localhost" -keyout out/server.key -out server.csr
+          printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' > ext.cnf
+          openssl x509 -req -in server.csr -CA out/ca.pem -CAkey ca.key -CAcreateserial -days 2 \
+            -extfile ext.cnf -out out/server.crt
+      - name: Bundle as the officer makes it
+        run: |
+          ./pilot/make-bundle.sh --server https://localhost:8443 --ca out/ca.pem \
+            --agent claude,codex -o out/withhuman-pilot.zip
+          cp pilot/test/mock_server.py out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pilot
+          path: out/
+
+  windows:
+    needs: bundle
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pilot
+          path: kit
+      - name: Windows PowerShell version
+        run: $PSVersionTable.PSVersion; py -3 --version; Get-Command python | Select-Object Source
+      - name: Does "2>$null" on a failing native command stop Windows PowerShell 5.1?
+        continue-on-error: true
+        run: |
+          $ErrorActionPreference = "Stop"
+          cmd /c "echo stub 1>&2 & exit 9009" 2>$null
+          "survived, exit=$LASTEXITCODE"
+      - name: Unpack as the employee does
+        run: Expand-Archive -Path kit\withhuman-pilot.zip -DestinationPath $HOME\Downloads\pilot
+      - name: Start the stand-in server
+        run: |
+          Start-Process py -ArgumentList "-3", "kit\mock_server.py", "kit\server.crt", "kit\server.key" -WindowStyle Hidden
+          Start-Sleep 3
+          Get-NetTCPConnection -LocalPort 8443 -State Listen
+      - name: Install (key only, server from pilot.env)
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\Downloads\pilot\withhuman-pilot\install.ps1" -Key $env:PILOT_KEY
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 exit $LASTEXITCODE" }
+      - name: Check what the install left
+        run: |
+          $ErrorActionPreference = "Stop"
+          $s = Get-Content "$HOME\.claude\settings.json" -Raw | ConvertFrom-Json
+          "PreToolUse: " + $s.hooks.PreToolUse[0].hooks[0].command
+          "Stop url:   " + $s.hooks.Stop[0].hooks[0].url
+          "env:        " + ($s.env | ConvertTo-Json -Compress)
+          if ($s.env.WITHHUMAN_KEY -ne $env:PILOT_KEY) { throw "WITHHUMAN_KEY not in Claude env" }
+          if ($s.env.SSL_CERT_FILE) { throw "SSL_CERT_FILE written to Claude env" }
+          if (-not (Test-Path $s.env.NODE_EXTRA_CA_CERTS)) { throw "NODE_EXTRA_CA_CERTS path missing" }
+          $ca = Get-ChildItem Cert:\LocalMachine\Root | Where-Object Subject -like "*WithHuman Pilot Test CA*"
+          if (-not $ca) { throw "CA not in LocalMachine\Root" }
+          "CA:         " + $ca.Thumbprint
+          $u = (Get-Content "$HOME\.config\withhuman\on-unreachable" -Raw).Trim()
+          if ($u -ne "allow") { throw "on-unreachable is '$u'" }
+          "mode file:  " + (Get-Content "$HOME\.config\withhuman\engine-mode.json" -Raw)
+          "HKCU key:   " + ((Get-ItemProperty HKCU:\Environment).WITHHUMAN_KEY -ne $null)
+          Get-Service WazuhSvc | Format-Table -AutoSize
+          Select-String -Path "${env:ProgramFiles(x86)}\ossec-agent\ossec.conf" -Pattern "<address>" | ForEach-Object Line
+          "codex:      " + (Test-Path "$HOME\.codex\hooks.json")
+          "--- server saw"
+          Get-Content kit\requests.log
+      - name: Node trusts the server through NODE_EXTRA_CA_CERTS (Claude's HTTP hooks)
+        run: |
+          $s = Get-Content "$HOME\.claude\settings.json" -Raw | ConvertFrom-Json
+          $env:NODE_EXTRA_CA_CERTS = $s.env.NODE_EXTRA_CA_CERTS
+          node -e "require('https').get('https://localhost:8443/v1/hooks/health',r=>{console.log('node status',r.statusCode);process.exit(r.statusCode===200?0:1)}).on('error',e=>{console.error(e.message);process.exit(1)})"
+          if ($LASTEXITCODE -ne 0) { throw "node could not verify the server" }
+      - name: Run the PreToolUse hook as Claude does (server up, then down)
+        run: |
+          $s = Get-Content "$HOME\.claude\settings.json" -Raw | ConvertFrom-Json
+          $command = $s.hooks.PreToolUse[0].hooks[0].command
+          $event = '{"session_id":"e2e","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"dir"},"tool_use_id":"t1","cwd":"C:\\"}'
+          Set-Content -Path event.json -Value $event -Encoding Ascii
+          "== cmd, server up"
+          cmd /c "$command < event.json"; "exit=$LASTEXITCODE"
+          "== bash, server up"
+          & "C:\Program Files\Git\bin\bash.exe" -c "$($command -replace '\\','/') < event.json"; "exit=$LASTEXITCODE"
+          Get-Process py, python -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 2
+          "== cmd, server down"
+          $out = cmd /c "$command < event.json 2>nul"
+          "stdout=[$out] exit=$LASTEXITCODE"
+          if ($out -match '"deny"') { throw "hook denied while the server is down" }
+          "--- server saw"
+          Get-Content kit\requests.log | Select-String "PreToolUse"
+      - name: Uninstall
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\Downloads\pilot\withhuman-pilot\install.ps1" -Uninstall
+          if ($LASTEXITCODE -ne 0) { throw "uninstall exit $LASTEXITCODE" }
+          $raw = Get-Content "$HOME\.claude\settings.json" -Raw
+          $raw
+          if ($raw -match "v1/hooks|WITHHUMAN_KEY") { throw "WithHuman left in Claude settings" }
+          if ((Get-ItemProperty HKCU:\Environment).WITHHUMAN_KEY) { throw "WITHHUMAN_KEY left in HKCU" }
+          "on-unreachable left: " + (Test-Path "$HOME\.config\withhuman\on-unreachable")
+          "CA left in Root:     " + [bool](Get-ChildItem Cert:\LocalMachine\Root | Where-Object Subject -like "*WithHuman Pilot Test CA*")
+
+  macos:
+    needs: bundle
+    runs-on: macos-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pilot
+          path: kit
+      - name: Unpack and start the stand-in server
+        run: |
+          mkdir -p ~/Downloads/pilot && unzip -q kit/withhuman-pilot.zip -d ~/Downloads/pilot
+          python3 kit/mock_server.py kit/server.crt kit/server.key > /dev/null 2>&1 &
+          sleep 3
+      - name: Install
+        run: bash ~/Downloads/pilot/withhuman-pilot/install.sh --key "$PILOT_KEY"
+      - name: Check what the install left
+        run: |
+          set -eu
+          python3 -c "
+          import json, os, sys
+          s = json.load(open(os.path.expanduser('~/.claude/settings.json')))
+          print('PreToolUse:', s['hooks']['PreToolUse'][0]['hooks'][0]['command'])
+          print('env:', s['env'])
+          assert s['env']['WITHHUMAN_KEY'] == os.environ['PILOT_KEY']
+          assert 'SSL_CERT_FILE' not in s['env']
+          "
+          security find-certificate -c "WithHuman Pilot Test CA" /Library/Keychains/System.keychain > /dev/null && echo "CA in System keychain"
+          cat ~/.config/withhuman/on-unreachable ~/.config/withhuman/engine-mode.json; echo
+          sudo grep "<address>" /Library/Ossec/etc/ossec.conf
+          sudo /Library/Ossec/bin/wazuh-control status | head -3 || true
+          echo "--- server saw"; cat kit/requests.log
+      - name: Run the PreToolUse hook as Claude does (server up, then down)
+        run: |
+          command=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.claude/settings.json')))['hooks']['PreToolUse'][0]['hooks'][0]['command'])")
+          event='{"session_id":"e2e","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"},"tool_use_id":"t1","cwd":"/tmp"}'
+          echo "== server up"; echo "$event" | sh -c "$command"; echo " exit=$?"
+          pkill -f mock_server.py; sleep 1
+          echo "== server down"; out=$(echo "$event" | sh -c "$command" 2>/dev/null); echo "stdout=[$out] exit=$?"
+          case "$out" in *'"deny"'*) echo "denied while the server is down"; exit 1 ;; esac
+      - name: Uninstall
+        run: |
+          bash ~/Downloads/pilot/withhuman-pilot/install.sh --uninstall
+          ! grep -q "v1/hooks\|WITHHUMAN_KEY" ~/.claude/settings.json
+          ! grep -q "WITHHUMAN_KEY" ~/.zshrc ~/.bash_profile 2>/dev/null
+          echo "CA left: $(security find-certificate -c 'WithHuman Pilot Test CA' /Library/Keychains/System.keychain >/dev/null 2>&1 && echo yes || echo no)"
