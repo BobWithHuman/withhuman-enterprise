@@ -32,8 +32,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.note()
         if self.path == "/v1/me":
-            if not self.headers.get("Authorization", "").startswith("Bearer whk_"):
+            auth = self.headers.get("Authorization", "")
+            if not auth.startswith("Bearer whk_"):
                 return self.answer(401, {"error": "key_required"})
+            # The tests' revoked key.
+            if "_ffffffffffffffff_" in auth:
+                return self.answer(403, {"error": "key_revoked"})
             return self.answer(200, {"user": "pilot@test.example", "clients": []})
         return self.answer(200, {"status": "ok"})
 

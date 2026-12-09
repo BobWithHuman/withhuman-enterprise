@@ -2,7 +2,10 @@
 #
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Key whk_...           (server from pilot.env)
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Server https://<server>:8080 -Key whk_... [-Agent claude,codex] [-Team dev]
-#   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall             (hooks, key and variables out)
+#   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall [-RemoveWazuh] (hooks, key, variables and CA out)
+#
+# The install also appears in Settings > Apps as "WithHuman 파일럿": removing it there runs
+# -Uninstall -RemoveWazuh from a copy kept in %LOCALAPPDATA%\WithHuman\pilot.
 #
 # 1. checks the key against the server, 2. trusts the server's CA (ca.pem beside this script),
 # 3. connects each agent's hooks to the server, 4. installs the Wazuh agent pointed at it.
@@ -19,7 +22,9 @@ param(
     [string]$WazuhPassword = "",
     [switch]$NoCa,
     [switch]$NoWazuh,
-    [switch]$Uninstall
+    [switch]$Uninstall,
+    [switch]$RemoveWazuh,
+    [switch]$FromSettings
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
@@ -30,7 +35,29 @@ $WazuhVersion = "4.14.11"
 $Configure = Join-Path $Here "client\configure.py"
 $Helper = Join-Path $Here "pilot_helper.py"
 
-function Die($Message) { Write-Host "오류: $Message" -ForegroundColor Red; exit 1 }
+function Pause-FromSettings {
+    # Run from Settings > Apps the window closes as soon as the script ends: keep it to be read.
+    if ($FromSettings) { Read-Host "Enter를 누르면 창이 닫힙니다" | Out-Null }
+}
+function Die($Message) { Write-Host "오류: $Message" -ForegroundColor Red; Pause-FromSettings; exit 1 }
+
+$UninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WithHumanPilot"
+$Kept = Join-Path $env:LOCALAPPDATA "WithHuman\pilot"
+
+# Runs the given lines as administrator, all behind one UAC prompt; their exit code.
+function Invoke-Admin([string[]]$Lines) {
+    $script = Join-Path $env:TEMP "withhuman-pilot-admin-$PID.ps1"
+    Set-Content -Path $script -Value ($Lines -join "`r`n") -Encoding UTF8
+    try {
+        $run = Start-Process powershell.exe -Verb RunAs -Wait -PassThru `
+            -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$script`""
+        return $run.ExitCode
+    } catch {
+        return -1
+    } finally {
+        Remove-Item -Force -ErrorAction SilentlyContinue $script
+    }
+}
 function Step($Message) { Write-Host ""; Write-Host "== $Message" -ForegroundColor Cyan }
 
 # pilot.env (written by make-bundle.sh): plain NAME=value lines, never run.
@@ -50,12 +77,17 @@ if (-not $WazuhPassword) { $WazuhPassword = $Bundled["WAZUH_REGISTRATION_PASSWOR
 
 # Python 3.8+: the py launcher first, then python (skipping the Microsoft Store stub).
 $Py = $null
-foreach ($candidate in @(@("py", "-3"), @("python"))) {
+# Windows PowerShell 5.1 turns a native command's stderr into a terminating error under "Stop"
+# when it is redirected: a py launcher with no Python 3, or the Store's python.exe, would end the
+# script here instead of letting the next candidate be tried.
+$ErrorActionPreference = "Continue"
+foreach ($candidate in @(@("py", "-3"), @("python"), @("python3"))) {
     if (-not (Get-Command $candidate[0] -ErrorAction SilentlyContinue)) { continue }
     $rest = @($candidate | Select-Object -Skip 1)
     & $candidate[0] @rest -c "import sys; sys.exit(sys.version_info < (3, 8))" 2>$null
     if ($LASTEXITCODE -eq 0) { $Py = $candidate; break }
 }
+$ErrorActionPreference = "Stop"
 if (-not $Py) { Die "Python 3.8 이상이 없습니다 (python.org에서 설치 후 다시 실행)" }
 function Invoke-Py {
     $rest = @($Py | Select-Object -Skip 1)
@@ -70,10 +102,57 @@ if ($Uninstall) {
     Step "환경변수 해제"
     Invoke-Py $Helper claude-env clear
     Invoke-Py $Helper env-clear
-    Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $HOME ".config\withhuman\key")
+    foreach ($name in @("key", "engine-mode.json")) {
+        Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $HOME ".config\withhuman\$name")
+    }
+
+    # The CA this script trusted at install (the copy in ~\.withhuman is how it is found), and
+    # the Wazuh agent with -RemoveWazuh: both need administrator rights, behind one prompt.
+    $Admin = @('$ErrorActionPreference = "Continue"', '$failed = 0')
+    $OurCa = Join-Path $HOME ".withhuman\ca.pem"
+    $Thumb = $null
+    if (Test-Path $OurCa) {
+        $Thumb = (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 $OurCa).Thumbprint
+        if (Get-ChildItem Cert:\LocalMachine\Root | Where-Object Thumbprint -eq $Thumb) {
+            $Admin += "certutil -delstore Root $Thumb | Out-Null"
+            $Admin += 'if ($LASTEXITCODE -ne 0) { $failed = 11 }'
+        }
+    }
+    if ($RemoveWazuh) {
+        $wazuh = Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*", "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -like "Wazuh Agent*" } | Select-Object -First 1
+        if ($wazuh) {
+            $Admin += "`$p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/x $($wazuh.PSChildName) /qn'"
+            $Admin += 'if ($p.ExitCode -ne 0) { $failed = 12 }'
+        }
+    }
+    if ($Admin.Count -gt 2) {
+        $Admin += 'exit $failed'
+        Step "CA 인증서$(if ($RemoveWazuh) { ' · Wazuh 에이전트' }) 제거 (UAC 창에서 승인)"
+        switch (Invoke-Admin $Admin) {
+            0 { Write-Host "완료" }
+            -1 { Write-Host "관리자 권한이 거절되어 CA 인증서$(if ($RemoveWazuh) { '·Wazuh' })는 남았습니다" -ForegroundColor Yellow }
+            11 { Write-Host "CA 인증서 제거 실패" -ForegroundColor Yellow }
+            12 { Write-Host "Wazuh 에이전트 제거 실패" -ForegroundColor Yellow }
+            default { Write-Host "관리자 권한 단계 실패" -ForegroundColor Yellow }
+        }
+    }
+    if (-not ($Thumb -and (Get-ChildItem Cert:\LocalMachine\Root | Where-Object Thumbprint -eq $Thumb))) {
+        Remove-Item -Force -ErrorAction SilentlyContinue $OurCa
+    }
+
+    Remove-Item -Force -ErrorAction SilentlyContinue $UninstallKey
+    if ((Test-Path $Kept) -and ((Resolve-Path $Here).Path -ne (Resolve-Path $Kept).Path)) {
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Kept
+    } elseif (Test-Path $Kept) {
+        # Running from the kept copy itself: it goes once this script has ended.
+        Set-Location $env:TEMP
+        Start-Process cmd.exe -WindowStyle Hidden -ArgumentList "/c timeout /t 3 >nul & rmdir /s /q `"$Kept`""
+    }
     Write-Host ""
     Write-Host "완료. 열려 있는 터미널·IDE를 모두 닫았다 다시 여세요."
-    Write-Host "Wazuh 에이전트는 회사 자산이라 남겨 둡니다. 지우려면 설정 > 앱에서 Wazuh Agent 제거."
+    if (-not $RemoveWazuh) { Write-Host "Wazuh 에이전트는 남겨 두었습니다. 함께 지우려면 -Uninstall -RemoveWazuh" }
+    Pause-FromSettings
     exit 0
 }
 
@@ -156,24 +235,36 @@ else {
 
 if ($Admin.Count -gt 1) {
     Step "관리자 권한 단계 (UAC 창에서 승인)"
-    $AdminScript = Join-Path $env:TEMP "withhuman-pilot-admin.ps1"
-    Set-Content -Path $AdminScript -Value ($Admin -join "`r`n") -Encoding UTF8
-    try {
-        $run = Start-Process powershell.exe -Verb RunAs -Wait -PassThru `
-            -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$AdminScript`""
-    } catch {
-        Die "관리자 권한이 거절되었습니다. CA 등록·Wazuh 설치는 하지 않았습니다"
-    } finally {
-        Remove-Item -Force -ErrorAction SilentlyContinue $AdminScript
-        if ($Msi) { Remove-Item -Force -ErrorAction SilentlyContinue $Msi }
-    }
-    switch ($run.ExitCode) {
+    $code = Invoke-Admin $Admin
+    if ($Msi) { Remove-Item -Force -ErrorAction SilentlyContinue $Msi }
+    switch ($code) {
         0 { Write-Host "완료" }
+        -1 { Die "관리자 권한이 거절되었습니다. CA 등록·Wazuh 설치는 하지 않았습니다" }
         11 { Die "CA 인증서 등록 실패" }
         12 { Die "Wazuh 에이전트 설치 실패 (msiexec)" }
-        default { Die "관리자 권한 단계 실패 (종료 코드 $($run.ExitCode))" }
+        default { Die "관리자 권한 단계 실패 (종료 코드 $code)" }
     }
 }
+
+# Settings > Apps > "WithHuman 파일럿" > Uninstall: a copy of this folder (the bundle may be
+# deleted after the install) runs -Uninstall -RemoveWazuh. HKCU, so no administrator rights.
+if ((Resolve-Path $Here).Path -ne $Kept) {
+    if (Test-Path $Kept) { Remove-Item -Recurse -Force $Kept }
+    New-Item -ItemType Directory -Force -Path $Kept | Out-Null
+    Copy-Item -Recurse -Force (Join-Path $Here "*") $Kept
+}
+New-Item -Force -Path $UninstallKey | Out-Null
+$entry = @{
+    DisplayName = "WithHuman 파일럿"
+    DisplayVersion = "1.0.2"
+    Publisher = "WithHuman"
+    InstallLocation = $Kept
+    UninstallString = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$Kept\install.ps1`" -Uninstall -RemoveWazuh -FromSettings"
+}
+foreach ($name in $entry.Keys) { Set-ItemProperty -Path $UninstallKey -Name $name -Value $entry[$name] }
+Set-ItemProperty -Path $UninstallKey -Name NoModify -Value 1 -Type DWord
+Set-ItemProperty -Path $UninstallKey -Name NoRepair -Value 1 -Type DWord
+Write-Host "설정 > 앱 > 설치된 앱에 'WithHuman 파일럿' 등록 (제거하면 훅·키·인증서·Wazuh 모두 삭제)"
 
 Write-Host ""
 Write-Host "완료 ($User). 열려 있는 터미널·IDE를 모두 닫았다 다시 연 뒤 에이전트를 쓰세요." -ForegroundColor Green
