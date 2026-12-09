@@ -63,6 +63,8 @@ jobs:
           Get-NetTCPConnection -LocalPort 8443 -State Listen
       - name: A revoked key stops the install with a message
         run: |
+          # Actions starts every step with "Stop": a child's stderr through 2>&1 would end the step.
+          $ErrorActionPreference = "Continue"
           $out = powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\Downloads\pilot\withhuman-pilot\install.ps1" -Key $env:REVOKED_KEY 2>&1 | Out-String
           $code = $LASTEXITCODE
           $out
