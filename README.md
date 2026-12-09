@@ -2,13 +2,32 @@
 
 회사 안에서 AI 코딩 에이전트(Claude Code, Codex, Cursor 등)의 도구 호출을 중앙 서버 한 대에 모아 판정하고 기록하는 기업용 WithHuman 배포 저장소입니다. 이 저장소에는 데스크톱 앱(Windows / macOS / Linux)이 들어 있습니다. 앱을 처음 열 때 **보안담당자**, **일반 직원**, **개인 사용자** 중 하나를 골라 회사 서버(`withhuman-server`)에 연결합니다. 이 문서는 회사에서 쓰는 앞의 두 역할만 다룹니다.
 
+## 파일럿만 할 때
+
+파일럿에는 **이 저장소 하나만** 있으면 됩니다. 필요한 파일은 모두 이 저장소의 릴리스에 있습니다. 설치 순서는 [docs/pilot-guide.md](docs/pilot-guide.md)를 따릅니다.
+
+| 어디에 | 파일 | 릴리스 |
+| --- | --- | --- |
+| 서버 (Ubuntu x86_64) | `withhuman-server-linux-x86_64.tar.gz` | [server-v1.0.1](https://github.com/BobWithHuman/withhuman-enterprise/releases/tag/server-v1.0.1) |
+| 서버 (직원용 zip 만들기) | `withhuman-pilot-kit.zip` | [v1.0.3](https://github.com/BobWithHuman/withhuman-enterprise/releases/tag/v1.0.3) |
+| 보안담당자 PC | 앱 `WithHuman.Enterprise_1.0.13_*` | [v1.0.3](https://github.com/BobWithHuman/withhuman-enterprise/releases/tag/v1.0.3) |
+| 서버 (판정 모델) | Ollaya + `winnow:e4b` | 가이드 1-1 |
+
+| 저장소 | 역할 | 파일럿에 필요? |
+| --- | --- | --- |
+| `withhuman-enterprise` (여기) | 앱, 직원 PC 설치 스크립트(`pilot/`), 서버 바이너리 릴리스 | 예 |
+| `withhuman-core` | 엔진 원본 코드 | 아니요 (엔진을 고쳐 다시 빌드할 때만) |
+| `withhuman-viewer` | 개인 사용자 앱 | 아니요 |
+
+## 정식 배포
+
 이 README는 아래 순서대로 따라가면 됩니다.
 
 1. [서버에 엔진 설치](#1-서버에-엔진-설치): IT/인프라 담당자가 리눅스 서버 한 대에 `withhuman-server`(선택: Wazuh 매니저)를 설치하고 앱을 빌드해 서명한 뒤 사내에 배포합니다.
 2. [보안담당자: 앱 설치와 사용](#2-보안담당자-앱-설치와-사용): 직원 키를 발급하고 전체 세션, 기기, Jev 설정을 관리합니다.
 3. [일반 직원: 앱 설치와 사용](#3-일반-직원-앱-설치와-사용): 키를 받아 훅을 설치하고 자기 기록만 봅니다.
 
-더 자세한 서버 구성(GPU 로컬 Jev, 기존 사내 Wazuh 연동, 파일럿 스크립트, 설치를 에이전트에 맡기는 프롬프트)은 [docs/mentor-deployment-guide.md](docs/mentor-deployment-guide.md)에 있습니다. 서버 엔진 소스는 [`BobWithHuman/withhuman-core` (`feat/server-binary`)](https://github.com/BobWithHuman/withhuman-core/tree/feat/server-binary)에 있습니다.
+더 자세한 서버 구성(GPU 로컬 Jev, 기존 사내 Wazuh 연동, 파일럿 스크립트, 설치를 에이전트에 맡기는 프롬프트)은 [docs/mentor-deployment-guide.md](docs/mentor-deployment-guide.md)에 있습니다. 서버 엔진 소스는 [`BobWithHuman/withhuman-core` (`feat/server-binary`)](https://github.com/BobWithHuman/withhuman-core/tree/feat/server-binary)에 있고, 빌드한 바이너리는 이 저장소의 server 릴리스에 올라갑니다.
 
 > **판정은 서버 엔진이 합니다.** 도구 호출 판정(`allow` / `review` / `deny`, KISA 도구 위험도 등급 `0` ~ `3-2`)은 `withhuman-core` 엔진이 내립니다. 앱은 그 결과를 PostgreSQL(`sessions`, `nodes`, `clients`, `edr_devices`, `session_marks`)과 `/v1/me/*`, `/v1/admin/*` API에서 읽어 보여 줄 뿐입니다.
 
