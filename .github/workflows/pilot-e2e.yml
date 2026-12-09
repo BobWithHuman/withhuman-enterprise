@@ -72,6 +72,7 @@ jobs:
           # Windows PowerShell 5.1 reads this step's file (no BOM) as ANSI: spell the Korean as code points.
           if ($out -notmatch [regex]::Unescape("\uD574\uC9C0")) { throw "no revoked-key message" }
           if (Test-Path "$HOME\.claude\settings.json") { throw "settings written for a revoked key" }
+          exit 0
       - name: Install (key only, server from pilot.env; a broken py launcher first on PATH)
         run: |
           # A py.bat that fails on stderr, as a py launcher with no Python 3 does: the script must
