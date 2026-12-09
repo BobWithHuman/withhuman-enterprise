@@ -54,8 +54,8 @@ find "$dir/client" -name '__pycache__' -prune -exec rm -rf {} +
 cp "$here/install.sh" "$here/install.ps1" "$here/pilot_helper.py" "$dir/"
 chmod 755 "$dir/install.sh"
 if [ "$kit" = 1 ]; then
-    cp "$here/make-bundle.sh" "$here/server-setup.sh" "$here/README.md" "$dir/"
-    chmod 755 "$dir/make-bundle.sh" "$dir/server-setup.sh"
+    cp "$here/make-bundle.sh" "$here/server-setup.sh" "$here/key.sh" "$here/README.md" "$dir/"
+    chmod 755 "$dir/make-bundle.sh" "$dir/server-setup.sh" "$dir/key.sh"
 fi
 [ -z "$ca" ] || cp "$ca" "$dir/ca.pem"
 [ "$kit" = 1 ] || {

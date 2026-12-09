@@ -85,12 +85,15 @@ CA 인증서        /home/<나>/withhuman-ca.pem (보안담당자 앱에 넣음)
 
 ## 2. 직원 키 발급 (한 사람당 한 번)
 
+서버에서 실행합니다.
+
 ```bash
-curl -fsS --cacert ~/withhuman-ca.pem -X POST "https://<서버>:8080/v1/admin/users/<직원 이메일>/keys" \
-  -H "Authorization: Bearer <admin token>" -H "Content-Type: application/json" -d '{}'
+sudo bash withhuman-pilot/key.sh new kim@company.com      # 새 키 (whk_…)
+sudo bash withhuman-pilot/key.sh list                     # 키 목록과 마지막 사용 시각
+sudo bash withhuman-pilot/key.sh revoke kim@company.com   # 그 직원의 키 모두 해지
 ```
 
-서버에서 실행합니다. 응답의 `whk_…`가 그 직원의 키입니다. 보안담당자 앱의 **키 관리**에서도 발급할 수 있습니다.
+보안담당자 앱의 **키 관리**에서도 발급하고 해지할 수 있습니다.
 
 ## 3. 직원 PC 설치
 
@@ -152,7 +155,7 @@ PC에 없는 에이전트는 경고 후 건너뛰고, 설치 끝에 "연결하�
    - Windows: **설정 > 앱 > 설치된 앱 > WithHuman 파일럿 > 제거**
    - macOS / Linux: `bash install.sh --uninstall --remove-wazuh`
    - 훅, 키, 환경변수, CA 인증서, Wazuh 에이전트가 모두 지워집니다.
-2. 그다음 서버에서 키를 해지합니다.
+2. 그다음 서버에서 키를 해지합니다: `sudo bash withhuman-pilot/key.sh revoke kim@company.com`
 
 키를 먼저 해지하면 엔진이 그 PC의 호출을 모두 막습니다.
 
