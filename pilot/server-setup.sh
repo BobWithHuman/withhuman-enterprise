@@ -15,6 +15,8 @@
 #                        current folder or beside the kit, else downloaded from server-v1.0.1)
 #   --jev-url URL        use a Jev that already runs (https://, or http:// on loopback) instead of
 #                        installing Ollaya here; --jev-model then names its model
+#   --jev-key KEY        that Jev's key (jev-setup.sh prints it)
+#   --jev-ca FILE        that Jev's CA certificate, when its certificate is not publicly trusted
 #   --jev-model NAME     default winnow:e4b
 #   --agent LIST         the agents the zip sets up by default (claude,codex,...)
 #   -o FILE              the zip (default: withhuman-pilot.zip in the invoking user's home)
@@ -24,7 +26,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 server_release="https://github.com/BobWithHuman/withhuman-enterprise/releases/download/server-v1.0.1/withhuman-server-linux-x86_64.tar.gz"
-public_name="" server_tar="" jev_url="" jev_model="winnow:e4b" agent="" out=""
+public_name="" server_tar="" jev_url="" jev_model="winnow:e4b" jev_key="" jev_ca="" agent="" out=""
 die() { echo "오류: $*" >&2; exit 1; }
 step() { echo; echo "== $*"; }
 while [ $# -gt 0 ]; do
@@ -33,9 +35,11 @@ while [ $# -gt 0 ]; do
         --server-tar) [ $# -ge 2 ] || die "--server-tar 값이 없습니다"; server_tar="$2"; shift ;;
         --jev-url) [ $# -ge 2 ] || die "--jev-url 값이 없습니다"; jev_url="$2"; shift ;;
         --jev-model) [ $# -ge 2 ] || die "--jev-model 값이 없습니다"; jev_model="$2"; shift ;;
+        --jev-key) [ $# -ge 2 ] || die "--jev-key 값이 없습니다"; jev_key="$2"; shift ;;
+        --jev-ca) [ $# -ge 2 ] || die "--jev-ca 값이 없습니다"; jev_ca="$2"; shift ;;
         --agent) [ $# -ge 2 ] || die "--agent 값이 없습니다"; agent="$2"; shift ;;
         -o) [ $# -ge 2 ] || die "-o 값이 없습니다"; out="$2"; shift ;;
-        -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "알 수 없는 옵션: $1" ;;
     esac
     shift
@@ -48,6 +52,14 @@ for tool in curl tar openssl python3; do
     command -v "$tool" >/dev/null || die "$tool 이(가) 없습니다 (sudo apt-get install -y $tool)"
 done
 env_file=/etc/withhuman/server.env
+if [ -n "$jev_ca" ]; then
+    [ -f "$jev_ca" ] || die "--jev-ca 파일이 없습니다: $jev_ca"
+    jev_ca="$(cd "$(dirname "$jev_ca")" && pwd)/$(basename "$jev_ca")"
+fi
+case "$jev_url" in
+    ""|https://*|http://127.0.0.1*|http://localhost*|http://\[::1\]*) ;;
+    *) die "다른 서버의 Jev는 https로만 붙습니다: GPU 서버에서 jev-setup.sh를 실행하고 그 주소를 쓰세요" ;;
+esac
 [ -n "$public_name" ] || [ -f "$env_file" ] || die "--public-name <직원 PC가 접속할 서버 IP 또는 DNS>를 넣으세요"
 owner="${SUDO_USER:-root}"
 owner_home="$(getent passwd "$owner" | cut -d: -f6)"
@@ -61,47 +73,7 @@ if [ -n "$jev_url" ]; then
 else
     jev_url="http://127.0.0.1:11435"
     step "1/6 로컬 Jev (Ollaya + $jev_model)"
-    # A fresh Ubuntu lacks both: Ollaya ships as .tar.zst, and GGUF models need OpenMP.
-    if command -v apt-get >/dev/null; then
-        need=()
-        command -v zstd >/dev/null || need+=(zstd)
-        ldconfig -p | grep -q 'libgomp\.so\.1' || need+=(libgomp1)
-        if [ ${#need[@]} -gt 0 ]; then
-            echo "패키지 설치: ${need[*]}"
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need[@]}" >/dev/null ||
-                { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need[@]}" >/dev/null; } ||
-                die "${need[*]} 설치 실패 (sudo apt-get install ${need[*]})"
-        fi
-    elif command -v dnf >/dev/null; then
-        dnf install -y -q zstd libgomp >/dev/null || die "zstd, libgomp 설치 실패"
-    fi
-    if ! command -v ollaya >/dev/null && [ ! -x /usr/local/bin/ollaya ]; then
-        curl -fsSL https://ollaya.dev/install.sh -o "$work/ollaya-install.sh"
-        sh "$work/ollaya-install.sh" || die "Ollaya 설치 실패 (위 메시지 참고)"
-    else
-        echo "Ollaya 설치됨: $(command -v ollaya || echo /usr/local/bin/ollaya)"
-    fi
-    PATH="/usr/local/bin:$PATH"
-    # Keep the model loaded: after an idle spell an unloaded model lets the next calls through
-    # without a decision while it loads again.
-    dropin=/etc/systemd/system/ollaya.service.d/keep-alive.conf
-    if [ ! -f "$dropin" ]; then
-        mkdir -p "$(dirname "$dropin")"
-        printf '[Service]\nEnvironment="OLLAYA_KEEP_ALIVE=-1"\n' >"$dropin"
-        systemctl daemon-reload
-    fi
-    systemctl enable ollaya >/dev/null 2>&1 || true
-    systemctl restart ollaya
-    for _ in $(seq 1 30); do
-        curl -fs "$jev_url/api/tags" >/dev/null 2>&1 && break
-        sleep 1
-    done
-    if curl -fs "$jev_url/api/tags" | python3 -c 'import json,sys; sys.exit(0 if sys.argv[1] in [m.get("name") for m in json.load(sys.stdin).get("models",[])] else 1)' "$jev_model"; then
-        echo "모델 있음: $jev_model"
-    else
-        echo "모델 받는 중: $jev_model (8 GB)"
-        ollaya pull "$jev_model" || die "모델 받기 실패: $jev_model"
-    fi
+    bash "$here/jev-setup.sh" --local --jev-model "$jev_model" | grep -v '^$' | grep -v '^== '
 fi
 
 # 2. Engine and Wazuh manager
@@ -122,6 +94,7 @@ tar xzf "$server_tar" -C "$work/server"
 installer="$(find "$work/server" -maxdepth 2 -name install.sh | head -n1)"
 [ -n "$installer" ] || die "$server_tar 안에 install.sh가 없습니다"
 install_args=(--with-wazuh --jev-url "$jev_url" --jev-model "$jev_model")
+[ -z "$jev_key" ] || install_args+=(--jev-key "$jev_key")
 [ -z "$public_name" ] || install_args+=(--public-name "$public_name")
 bash "$installer" "${install_args[@]}" </dev/null >"$work/install.log" 2>&1 || {
     cat "$work/install.log" >&2
@@ -135,13 +108,26 @@ viewer_password="$(env_value WITHHUMAN_VIEWER_PASSWORD)"
 
 # 3. Jev timeout: a cold or busy model gets the longest wait the engine allows.
 step "3/6 Jev 대기 시간"
+restart=0
 if grep -q '^JEV_TIMEOUT_MS=' "$env_file"; then
     echo "그대로 둠: $(grep '^JEV_TIMEOUT_MS=' "$env_file")"
 else
     echo "JEV_TIMEOUT_MS=10000" >>"$env_file"
-    systemctl restart withhuman-server
     echo "JEV_TIMEOUT_MS=10000"
+    restart=1
 fi
+if [ -n "$jev_ca" ]; then
+    if ! cmp -s "$jev_ca" /etc/withhuman/tls/jev-ca.pem; then
+        install -m 644 "$jev_ca" /etc/withhuman/tls/jev-ca.pem
+        restart=1
+    fi
+    if ! grep -q '^JEV_CA_CERT=' "$env_file"; then
+        echo "JEV_CA_CERT=/etc/withhuman/tls/jev-ca.pem" >>"$env_file"
+        restart=1
+    fi
+    echo "Jev CA: /etc/withhuman/tls/jev-ca.pem"
+fi
+[ "$restart" = 0 ] || systemctl restart withhuman-server
 for _ in $(seq 1 60); do
     curl -fsk https://127.0.0.1:8080/healthz >/dev/null 2>&1 && break
     sleep 1
@@ -151,10 +137,19 @@ curl -fsk https://127.0.0.1:8080/healthz >/dev/null 2>&1 || die "엔진이 뜨�
 # 4. Warm the model up and check it through the engine
 step "4/6 Jev 예열과 점검"
 jev_ok=0 jev_latency=""
+test_body="$(python3 - "$jev_url" "$jev_model" "${jev_key:-local}" "$jev_ca" <<'PY'
+import json, sys
+url, model, key, ca = sys.argv[1:5]
+body = {"url": url, "model": model, "api_key": key}
+if ca:
+    body["ca_cert_pem"] = open(ca, encoding="utf-8").read()
+print(json.dumps(body))
+PY
+)"
 for attempt in 1 2 3; do
     reply="$(curl -sk --max-time 180 -X POST https://127.0.0.1:8080/v1/admin/jev/test \
         -H 'content-type: application/json' -H "Authorization: Bearer $admin_token" \
-        -d "{\"url\":\"$jev_url\",\"model\":\"$jev_model\",\"api_key\":\"local\"}" || true)"
+        -d "$test_body" || true)"
     jev_latency="$(printf '%s' "$reply" | python3 -c 'import json,sys
 try: print(json.load(sys.stdin).get("latency_ms",""))
 except Exception: print("")')"

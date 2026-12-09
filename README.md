@@ -30,6 +30,23 @@ CA 인증서        /home/me/withhuman-ca.pem   ← 보안담당자 앱에 넣�
 
 방화벽에서 TCP 8080, 15432, 1514, 1515를 엽니다.
 
+### 판정 모델(Jev)을 다른 GPU 서버에서 돌릴 때
+
+먼저 GPU 서버에서 키트를 풀고 실행합니다. `192.168.0.20` 자리에 GPU 서버 주소를 넣습니다.
+
+```bash
+sudo bash withhuman-pilot/jev-setup.sh --public-name 192.168.0.20
+```
+
+끝에 엔진 서버에서 칠 명령이 그대로 나옵니다. `withhuman-jev-ca.pem`을 엔진 서버로 복사한 뒤, 위의 `server-setup.sh` 대신 그 명령을 실행합니다.
+
+```bash
+sudo bash withhuman-pilot/server-setup.sh --public-name 192.168.0.10 \
+  --jev-url https://192.168.0.20:11443 --jev-key <키> --jev-ca withhuman-jev-ca.pem
+```
+
+방화벽은 엔진 서버에서 GPU 서버 TCP 11443으로 가는 길만 엽니다.
+
 ## ② 직원 PC
 
 서버에서 그 직원의 키를 만듭니다.
