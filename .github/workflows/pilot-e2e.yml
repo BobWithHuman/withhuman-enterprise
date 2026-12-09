@@ -203,8 +203,9 @@ jobs:
           echo "== server down"; out=$(echo "$event" | sh -c "$command" 2>/dev/null); echo "stdout=[$out] exit=$?"
           case "$out" in *'"deny"'*) echo "denied while the server is down"; exit 1 ;; esac
       - name: Uninstall with the Wazuh agent
+        timeout-minutes: 4
         run: |
-          bash ~/Downloads/pilot/withhuman-pilot/install.sh --uninstall --remove-wazuh
+          bash -x ~/Downloads/pilot/withhuman-pilot/install.sh --uninstall --remove-wazuh < /dev/null
           ! grep -q "v1/hooks\|WITHHUMAN_KEY" ~/.claude/settings.json
           ! grep -q "WITHHUMAN_KEY" ~/.zshrc ~/.bashrc ~/.bash_profile 2>/dev/null
           ! security find-certificate -c "WithHuman Pilot Test CA" /Library/Keychains/System.keychain >/dev/null 2>&1

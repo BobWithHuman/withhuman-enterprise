@@ -80,8 +80,8 @@ if [ "$uninstall" = 1 ]; then
         case "$(uname -s)" in
             Darwin)
                 sha1="$(openssl x509 -noout -fingerprint -sha1 -in "$our_ca" | cut -d= -f2 | tr -d :)"
-                sudo security remove-trusted-cert -d "$our_ca" 2>/dev/null || true
-                if sudo security delete-certificate -Z "$sha1" /Library/Keychains/System.keychain >/dev/null 2>&1; then
+                # -t takes the trust settings with it; remove-trusted-cert would ask in a dialog.
+                if sudo security delete-certificate -t -Z "$sha1" /Library/Keychains/System.keychain >/dev/null 2>&1; then
                     echo "시스템 키체인에서 삭제"
                 fi ;;
             Linux)
