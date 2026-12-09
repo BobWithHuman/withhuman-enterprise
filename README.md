@@ -30,7 +30,17 @@ CA 인증서        /home/me/withhuman-ca.pem   ← 보안담당자 앱에 넣�
 
 방화벽에서 TCP 8080, 15432, 1514, 1515를 엽니다.
 
-모델은 `--jev-model`로 고릅니다(기본 `winnow:e4b`, VRAM 8 GB 이상). 이미 있는 Jev를 쓰려면 `--jev-url`을 씁니다.
+판정 모델은 기본으로 `winnow:e4b`를 받습니다(서버 GPU 메모리 8 GB 이상). 다른 모델을 받으려면 이름을 붙입니다.
+
+```bash
+sudo bash withhuman-pilot/server-setup.sh --public-name 192.168.0.10 --jev-model <모델 이름>
+```
+
+회사에 이미 돌고 있는 Jev가 있으면 그 주소를 붙입니다. 이때는 이 서버에 모델을 받지 않습니다.
+
+```bash
+sudo bash withhuman-pilot/server-setup.sh --public-name 192.168.0.10 --jev-url https://<Jev 서버>:11443
+```
 
 ### 판정 모델(Jev)을 다른 GPU 서버에서 돌릴 때
 
