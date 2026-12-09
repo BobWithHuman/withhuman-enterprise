@@ -21,7 +21,7 @@ import {
   User,
   Wrench,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getBackendAdapter, readPemFile } from "@/api/client";
 import {
   ApiError,
@@ -57,9 +57,9 @@ const MODE_LABEL: Record<EngineMode, string> = {
 
 function extractHost(url: string): string {
   try {
-    return new URL(url.includes("://") ? url : `https://${url}`).hostname || "wh-server.corp.internal";
+    return new URL(url.includes("://") ? url : `https://${url}`).hostname;
   } catch {
-    return "wh-server.corp.internal";
+    return "";
   }
 }
 
@@ -245,13 +245,14 @@ export default function Onboarding({
     });
   }, []);
 
+  // The DB and Wazuh addresses follow the server address as it is typed (the officer types it on
+  // the same page), until the officer edits the DB address by hand.
+  const dbUrlEdited = useRef(Boolean(initialConfig?.role === "dba" && initialConfig.dbUrl));
   useEffect(() => {
-    if (step === "start") {
-      const h = extractHost(serverUrl);
-      setDbUrl(`postgres://withhuman_viewer@${h}:15432/withhuman?sslmode=verify-full`);
-      setWazuhManagerUrl(`https://${h}:55000`);
-    }
-  }, [serverUrl, step]);
+    const h = serverUrl.trim() ? extractHost(serverUrl.trim()) : "";
+    if (!dbUrlEdited.current) setDbUrl(h ? `postgres://withhuman_viewer@${h}:15432/withhuman?sslmode=verify-full` : "");
+    if (h) setWazuhManagerUrl(`https://${h}:55000`);
+  }, [serverUrl]);
 
   const foundAgents = localAgents.filter((a) => a.found);
   const allFoundSelected = foundAgents.length > 0 && foundAgents.every((a) => pickedAgents.has(a.kind));
@@ -1148,6 +1149,7 @@ export default function Onboarding({
                     mono
                     value={dbUrl}
                     onChange={(v) => {
+                      dbUrlEdited.current = v.trim() !== "";
                       setDbUrl(v);
                       setTestResult(null);
                     }}
