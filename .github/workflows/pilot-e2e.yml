@@ -34,7 +34,7 @@ jobs:
       - name: Bundle as the officer makes it
         run: |
           ./pilot/make-bundle.sh --server https://localhost:8443 --ca out/ca.pem \
-            --agent claude,codex -o out/withhuman-pilot.zip
+            --agent claude,codex,hermes,openclaw -o out/withhuman-pilot.zip
           cp pilot/test/mock_server.py out/
       - uses: actions/upload-artifact@v4
         with:

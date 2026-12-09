@@ -29,4 +29,4 @@ bash withhuman-pilot/make-bundle.sh --server https://<서버>:8080 --ca ca.pem -
 - 해제: Windows는 **설정 > 앱 > 설치된 앱 > WithHuman 파일럿 > 제거** (훅·키·환경변수·CA 인증서·Wazuh 에이전트 모두 삭제). 명령으로는 `install.ps1 -Uninstall [-RemoveWazuh]` / `bash install.sh --uninstall [--remove-wazuh]`
 - 같은 PC를 지웠다 다시 설치하면 Wazuh 매니저가 같은 이름을 1시간 동안 거절합니다(Disconnected). 서버에서 한 번:
   `sudo sed -i 's#^  </auth>#    <force><enabled>yes</enabled><key_mismatch>yes</key_mismatch><disconnected_time enabled="yes">0</disconnected_time><after_registration_time>0</after_registration_time></force>\n  </auth>#' /var/ossec/etc/ossec.conf && sudo systemctl restart wazuh-manager`
-- 옵션: `--agent claude,codex`, `--team dev`, `--no-ca`, `--no-wazuh`, `--wazuh-manager HOST`, `--wazuh-password PW` (Windows는 `-Agent`, `-NoWazuh` 식)
+- 옵션: `--agent claude,codex,cursor,copilot,antigravity,hermes,openclaw` (PC에 없는 에이전트는 경고 후 건너뜀), `--team dev`, `--no-ca`, `--no-wazuh`, `--wazuh-manager HOST`, `--wazuh-password PW` (Windows는 `-Agent`, `-NoWazuh` 식)
