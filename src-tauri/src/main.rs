@@ -420,6 +420,28 @@ async fn shared_pg(params: &PgConnectParams) -> Result<std::sync::Arc<tokio_post
     Ok(client)
 }
 
+/// The error with its causes ("error connecting to server: No route to host"). On macOS a refused
+/// or unreachable address on the company network is most often the Local Network privacy setting:
+/// the app is blocked until it is allowed there, and the prompt shows only once.
+fn pg_error_text(e: &tokio_postgres::Error) -> String {
+    let mut text = e.to_string();
+    let mut source = std::error::Error::source(e);
+    while let Some(cause) = source {
+        let line = cause.to_string();
+        if !text.contains(&line) {
+            text.push_str(": ");
+            text.push_str(&line);
+        }
+        source = cause.source();
+    }
+    if cfg!(target_os = "macos")
+        && (text.contains("os error 65") || text.contains("os error 51") || text.contains("No route to host"))
+    {
+        text.push_str(" (시스템 설정 › 개인정보 보호 및 보안 › 로컬 네트워크에서 WithHuman Enterprise 켜기)");
+    }
+    text
+}
+
 /// Opens the PostgreSQL connection. The address's `sslmode`/`sslrootcert` decide the encryption
 /// (see `pg_tls`); a failed handshake is an error, never a retry without TLS.
 async fn connect_pg(params: &PgConnectParams) -> Result<tokio_postgres::Client, String> {
@@ -451,7 +473,7 @@ async fn connect_pg(params: &PgConnectParams) -> Result<tokio_postgres::Client, 
         let (client, connection) = cfg
             .connect(tokio_postgres::NoTls)
             .await
-            .map_err(|e| format!("PostgreSQL 연결 실패: {e}"))?;
+            .map_err(|e| format!("PostgreSQL 연결 실패: {}", pg_error_text(&e)))?;
         tokio::spawn(async move {
             let _ = connection.await;
         });
@@ -469,7 +491,7 @@ async fn connect_pg(params: &PgConnectParams) -> Result<tokio_postgres::Client, 
         }
         Err(e) => Err(match pg_tls::trouble(&e, &host) {
             Some(why) => format!("PostgreSQL TLS 연결 실패: {why}"),
-            None => format!("PostgreSQL 연결 실패: {e}"),
+            None => format!("PostgreSQL 연결 실패: {}", pg_error_text(&e)),
         }),
     }
 }
