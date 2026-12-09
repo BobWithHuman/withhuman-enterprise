@@ -352,7 +352,7 @@ export default function RecordPage({
         <iframe
           ref={iframeRef}
           src="/langflow.html"
-          title="WithHuman Viewer v1.0.11"
+          title="WithHuman"
           onLoad={() => {
             setFrameReady(true);
             pushToViewer(currentSession);
