@@ -6,11 +6,32 @@
 
 파일럿에는 **이 저장소 하나만** 있으면 됩니다. 필요한 파일은 모두 이 저장소의 릴리스에 있습니다. 자세한 순서는 [docs/pilot-guide.md](docs/pilot-guide.md)에 있습니다.
 
-| 어디에 | 할 일 |
+**1. 서버 (Ubuntu x86_64, 한 번)**: [v1.0.3](https://github.com/BobWithHuman/withhuman-enterprise/releases/tag/v1.0.3)의 `withhuman-pilot-kit.zip`을 받아서
+
+```bash
+python3 -m zipfile -e withhuman-pilot-kit.zip .
+sudo bash withhuman-pilot/server-setup.sh --public-name <서버 IP 또는 DNS>
+```
+
+로컬 Jev(Ollaya + `winnow:e4b`), 엔진, Wazuh 매니저, Jev 예열·점검, 직원용 zip까지 한 번에 만듭니다. 끝에 admin token, viewer password, `~/withhuman-pilot.zip`(직원용), `~/withhuman-ca.pem`(보안담당자 앱용)이 나옵니다. 방화벽은 TCP 8080, 15432, 1514, 1515를 엽니다.
+
+**2. 직원 키 발급 (서버에서, 한 사람당 한 번)**
+
+```bash
+curl -fsS --cacert ~/withhuman-ca.pem -X POST "https://<서버>:8080/v1/admin/users/<직원 이메일>/keys" \
+  -H "Authorization: Bearer <admin token>" -H "Content-Type: application/json" -d '{}'
+```
+
+**3. 직원 PC**: `withhuman-pilot.zip`을 풀고 그 폴더에서
+
+| OS | 명령 |
 | --- | --- |
-| 서버 (Ubuntu x86_64) | [v1.0.3](https://github.com/BobWithHuman/withhuman-enterprise/releases/tag/v1.0.3)의 `withhuman-pilot-kit.zip`을 풀고 `sudo bash withhuman-pilot/server-setup.sh --public-name <서버 주소>` |
-| 직원 PC | 서버가 만든 `withhuman-pilot.zip`을 풀고 `bash install.sh --key whk_...` (Windows는 `install.ps1 -Key whk_...`) |
-| 보안담당자 PC | [v1.0.3](https://github.com/BobWithHuman/withhuman-enterprise/releases/tag/v1.0.3)의 앱 `WithHuman.Enterprise_1.0.13_*` |
+| macOS / Linux | `bash install.sh --key whk_...` |
+| Windows | `powershell -ExecutionPolicy Bypass -File .\install.ps1 -Key whk_...` |
+
+다른 에이전트도 걸려면 `--agent claude,codex,cursor`(Windows는 `-Agent`)를 붙입니다. 지울 때는 `bash install.sh --uninstall --remove-wazuh`, Windows는 설정 > 앱 > WithHuman 파일럿 > 제거입니다.
+
+**4. 보안담당자 PC**: v1.0.3의 앱 `WithHuman.Enterprise_1.0.13_*`을 설치하고 **보안담당자**로 서버 주소, `withhuman-ca.pem`, viewer password, admin token을 넣습니다. macOS는 처음 열 때 로컬 네트워크 접근을 **허용**합니다.
 
 | 저장소 | 역할 | 파일럿에 필요? |
 | --- | --- | --- |
