@@ -61,9 +61,23 @@ if [ -n "$jev_url" ]; then
 else
     jev_url="http://127.0.0.1:11435"
     step "1/6 로컬 Jev (Ollaya + $jev_model)"
+    # A fresh Ubuntu lacks both: Ollaya ships as .tar.zst, and GGUF models need OpenMP.
+    if command -v apt-get >/dev/null; then
+        need=()
+        command -v zstd >/dev/null || need+=(zstd)
+        ldconfig -p | grep -q 'libgomp\.so\.1' || need+=(libgomp1)
+        if [ ${#need[@]} -gt 0 ]; then
+            echo "패키지 설치: ${need[*]}"
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need[@]}" >/dev/null ||
+                { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need[@]}" >/dev/null; } ||
+                die "${need[*]} 설치 실패 (sudo apt-get install ${need[*]})"
+        fi
+    elif command -v dnf >/dev/null; then
+        dnf install -y -q zstd libgomp >/dev/null || die "zstd, libgomp 설치 실패"
+    fi
     if ! command -v ollaya >/dev/null && [ ! -x /usr/local/bin/ollaya ]; then
         curl -fsSL https://ollaya.dev/install.sh -o "$work/ollaya-install.sh"
-        sh "$work/ollaya-install.sh"
+        sh "$work/ollaya-install.sh" || die "Ollaya 설치 실패 (위 메시지 참고)"
     else
         echo "Ollaya 설치됨: $(command -v ollaya || echo /usr/local/bin/ollaya)"
     fi
@@ -86,7 +100,7 @@ else
         echo "모델 있음: $jev_model"
     else
         echo "모델 받는 중: $jev_model (8 GB)"
-        ollaya pull "$jev_model"
+        ollaya pull "$jev_model" || die "모델 받기 실패: $jev_model"
     fi
 fi
 

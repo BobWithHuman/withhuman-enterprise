@@ -4,14 +4,13 @@
 
 ## 파일럿만 할 때
 
-파일럿에는 **이 저장소 하나만** 있으면 됩니다. 필요한 파일은 모두 이 저장소의 릴리스에 있습니다. 설치 순서는 [docs/pilot-guide.md](docs/pilot-guide.md)를 따릅니다.
+파일럿에는 **이 저장소 하나만** 있으면 됩니다. 필요한 파일은 모두 이 저장소의 릴리스에 있습니다. 자세한 순서는 [docs/pilot-guide.md](docs/pilot-guide.md)에 있습니다.
 
-| 어디에 | 파일 | 릴리스 |
-| --- | --- | --- |
-| 서버 (Ubuntu x86_64) | `withhuman-server-linux-x86_64.tar.gz` | [server-v1.0.1](https://github.com/BobWithHuman/withhuman-enterprise/releases/tag/server-v1.0.1) |
-| 서버 (직원용 zip 만들기) | `withhuman-pilot-kit.zip` | [v1.0.3](https://github.com/BobWithHuman/withhuman-enterprise/releases/tag/v1.0.3) |
-| 보안담당자 PC | 앱 `WithHuman.Enterprise_1.0.13_*` | [v1.0.3](https://github.com/BobWithHuman/withhuman-enterprise/releases/tag/v1.0.3) |
-| 서버 (판정 모델) | Ollaya + `winnow:e4b` | 가이드 1-1 |
+| 어디에 | 할 일 |
+| --- | --- |
+| 서버 (Ubuntu x86_64) | [v1.0.3](https://github.com/BobWithHuman/withhuman-enterprise/releases/tag/v1.0.3)의 `withhuman-pilot-kit.zip`을 풀고 `sudo bash withhuman-pilot/server-setup.sh --public-name <서버 주소>` |
+| 직원 PC | 서버가 만든 `withhuman-pilot.zip`을 풀고 `bash install.sh --key whk_...` (Windows는 `install.ps1 -Key whk_...`) |
+| 보안담당자 PC | [v1.0.3](https://github.com/BobWithHuman/withhuman-enterprise/releases/tag/v1.0.3)의 앱 `WithHuman.Enterprise_1.0.13_*` |
 
 | 저장소 | 역할 | 파일럿에 필요? |
 | --- | --- | --- |
