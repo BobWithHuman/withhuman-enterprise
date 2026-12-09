@@ -19,5 +19,6 @@
 | macOS / Linux | `./install.sh --key whk_...` |
 
 - 관리자 권한은 CA 등록·Wazuh 설치에서만 한 번 묻습니다(Windows UAC, macOS·Linux sudo).
+- 서버가 꺼지거나 닿지 않으면 훅은 호출을 막지 않고 통과시킵니다(Claude `--on-unreachable allow`, 그 밖의 에이전트는 설치 때 기록한 엔진 모드). 키를 해지하면 서버가 응답으로 막으므로, 끝낼 때는 해제 후 해지합니다.
 - 해제: `install.ps1 -Uninstall` / `install.sh --uninstall` (훅·키·환경변수 삭제, Wazuh는 남김)
 - 옵션: `--agent claude,codex`, `--team dev`, `--no-ca`, `--no-wazuh`, `--wazuh-manager HOST`, `--wazuh-password PW` (Windows는 `-Agent`, `-NoWazuh` 식)

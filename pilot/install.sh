@@ -98,6 +98,8 @@ fi
 step "1/4 서버·키 확인"
 user="$("$python" "$helper" check --server "$server" --key "$key" ${ca:+--ca "$ca"})"
 echo "인증됨: $user"
+engine_mode="$("$python" "$helper" mode --server "$server" --key "$key" ${ca:+--ca "$ca"})"
+echo "엔진 모드: $engine_mode (서버가 꺼지면 훅은 호출을 막지 않고 통과시킵니다)"
 
 step "2/4 CA 인증서 등록"
 if [ -z "$ca" ]; then
@@ -130,8 +132,12 @@ for agent in "${agent_list[@]}"; do
     echo "-- $agent"
     # SSL_CERT_FILE only for configure.py's own registration call, never exported.
     if [ -n "$ca" ]; then run_env=(env SSL_CERT_FILE="$ca"); else run_env=(env); fi
+    # Claude's hook lets calls through while the engine cannot be reached, so a downed server
+    # never stops the user's work; the other agents' bridges follow the engine's mode (step 1).
+    unreachable=()
+    [ "$agent" = claude ] && unreachable=(--on-unreachable allow)
     "${run_env[@]}" "$python" "$configure" --agent "$agent" --scope user \
-        --server "$server" --key "$key" ${team:+--team "$team"}
+        --server "$server" --key "$key" ${team:+--team "$team"} ${unreachable[@]+"${unreachable[@]}"}
     if [ "$agent" = claude ]; then
         "$python" "$helper" claude-env set --key "$key" ${ca:+--ca "$ca"}
         echo "~/.claude/settings.json: WITHHUMAN_KEY${ca:+, NODE_EXTRA_CA_CERTS} 설정"

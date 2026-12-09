@@ -96,6 +96,8 @@ $rest = @($Py | Select-Object -Skip 1)
 $User = & $Py[0] @rest $Helper check --server $Server --key $Key @CaArgs
 if ($LASTEXITCODE -ne 0) { exit 1 }
 Write-Host "인증됨: $User"
+$EngineMode = & $Py[0] @rest $Helper mode --server $Server --key $Key @CaArgs
+Write-Host "엔진 모드: $EngineMode (서버가 꺼지면 훅은 호출을 막지 않고 통과시킵니다)"
 
 # Steps 2 and 4 need administrator rights: gathered into one script, one UAC prompt.
 $Admin = New-Object System.Collections.Generic.List[string]
@@ -120,7 +122,11 @@ foreach ($name in ($Agent -split ",")) {
     $previous = $env:SSL_CERT_FILE
     if ($Ca) { $env:SSL_CERT_FILE = $Ca }
     try {
-        Invoke-Py $Configure --agent $name --scope user --server $Server --key $Key @TeamArgs
+        # Claude's hook lets calls through while the engine cannot be reached, so a downed server
+        # never stops the user's work; the other agents' bridges follow the engine's mode (step 1).
+        $Unreachable = @()
+        if ($name -eq "claude") { $Unreachable = @("--on-unreachable", "allow") }
+        Invoke-Py $Configure --agent $name --scope user --server $Server --key $Key @TeamArgs @Unreachable
     } finally {
         $env:SSL_CERT_FILE = $previous
     }

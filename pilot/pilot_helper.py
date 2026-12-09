@@ -3,6 +3,9 @@
 
   check --server URL --key KEY [--ca PATH]   the key works against the server (GET /v1/me)
   host --server URL                          the server's host name, for WAZUH_MANAGER
+  mode --server URL --key KEY [--ca PATH]    the engine's mode (shadow, record, enforce), kept
+                                             in ~/.config/withhuman/engine-mode.json where the
+                                             hooks read it when the engine cannot answer
   claude-env set --key KEY [--ca PATH]       WITHHUMAN_KEY and NODE_EXTRA_CA_CERTS in Claude
                                              Code's own settings, so an agent started from an
                                              IDE (no shell profile) still sends the key
@@ -44,6 +47,41 @@ def check(server, key, ca):
     except (urllib.error.URLError, OSError, ValueError) as error:
         sys.exit(f"서버에 연결할 수 없습니다 ({server}): {error}")
     print(body.get("user", "?"))
+
+
+MODE_FILE = Path.home() / ".config" / "withhuman" / "engine-mode.json"
+
+
+def mode(server, key, ca):
+    """Asks the engine its mode and keeps it as the hooks do, so a hook that never reached the
+    engine yet still knows a shadow engine lets calls through when it is down."""
+    context = ssl.create_default_context(cafile=ca) if ca else ssl.create_default_context()
+    server = server.rstrip("/")
+    request = urllib.request.Request(
+        server + "/v1/hooks/health", headers={"Authorization": f"Bearer {key}"})
+    try:
+        with urllib.request.urlopen(request, timeout=10, context=context) as response:
+            named = response.headers.get("x-withhuman-mode", "")
+    except urllib.error.HTTPError as error:
+        named = error.headers.get("x-withhuman-mode", "") if error.headers else ""
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        sys.exit(f"서버에 연결할 수 없습니다 ({server}): {error}")
+    named = named.strip().lower()
+    if not named:
+        print("?")
+        return
+    try:
+        modes = json.loads(MODE_FILE.read_text(encoding="utf-8"))
+        if not isinstance(modes, dict):
+            modes = {}
+    except (OSError, ValueError):
+        modes = {}
+    modes[server] = named
+    MODE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temporary = MODE_FILE.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(modes), encoding="utf-8")
+    os.replace(temporary, MODE_FILE)
+    print(named)
 
 
 def host(server):
@@ -141,6 +179,10 @@ def main():
     one.add_argument("--key", required=True)
     one.add_argument("--ca")
     commands.add_parser("host").add_argument("--server", required=True)
+    named = commands.add_parser("mode")
+    named.add_argument("--server", required=True)
+    named.add_argument("--key", required=True)
+    named.add_argument("--ca")
     claude = commands.add_parser("claude-env")
     claude.add_argument("action", choices=("set", "clear"))
     claude.add_argument("--key")
@@ -150,6 +192,8 @@ def main():
 
     if args.command == "check":
         check(args.server, args.key, args.ca)
+    elif args.command == "mode":
+        mode(args.server, args.key, args.ca)
     elif args.command == "host":
         host(args.server)
     elif args.command == "claude-env" and args.action == "set":
