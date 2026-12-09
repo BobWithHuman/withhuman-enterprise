@@ -108,7 +108,7 @@ export default function DetectPage({
       });
     };
     load();
-    const timer = setInterval(load, 5000);
+    const timer = setInterval(load, 10000);
     return () => {
       alive = false;
       clearInterval(timer);

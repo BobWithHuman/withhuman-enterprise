@@ -28,7 +28,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { cleanupAllLocalSetup, clearSavedConfig, exitDesktopApp, getBackendAdapter, saveConfig } from "@/api/client";
+import { cleanupAllLocalSetup, clearSavedConfig, exitDesktopApp, getBackendAdapter, loadSavedConfig, saveConfig } from "@/api/client";
 import { ApiError, type AppConfig, type SessionRecord } from "@/api/types";
 import { clock, cn } from "@/lib/utils";
 import HooksPage from "@/features/hooks/HooksPage";
@@ -97,6 +97,7 @@ const z = (n: number) => String(n).padStart(2, "0");
 export default function App() {
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(true);
+  const [configLoaded, setConfigLoaded] = useState(false);
   const [dbaTab, setDbaTab] = useState<DbaTab>("detect");
   const [empTab, setEmpTab] = useState<EmployeeTab>("sessions");
   const [jumpSessionId, setJumpSessionId] = useState<string | null>(null);
@@ -152,6 +153,23 @@ export default function App() {
 
   const adapter = useMemo(() => getBackendAdapter(config), [config]);
 
+  // The setup of the last run: the app opens on its screens instead of asking again.
+  useEffect(() => {
+    let alive = true;
+    loadSavedConfig()
+      .then((saved) => {
+        if (!alive || !saved) return;
+        setConfig(saved);
+        setShowOnboarding(false);
+      })
+      .finally(() => {
+        if (alive) setConfigLoaded(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   useEffect(() => {
     if (!config || config.role !== "dba") return;
     const load = () => {
@@ -180,7 +198,7 @@ export default function App() {
       });
     };
     load();
-    const timer = setInterval(load, 8000);
+    const timer = setInterval(load, 15000);
     return () => clearInterval(timer);
   }, [adapter, config]);
 
@@ -194,7 +212,7 @@ export default function App() {
   }, [blockedSessions.length]);
 
   const handleCompleteOnboarding = (next: AppConfig) => {
-    saveConfig(next);
+    void saveConfig(next);
     setConfig(next);
     setShowOnboarding(false);
     setJumpSessionId(null);
@@ -257,7 +275,7 @@ export default function App() {
     try {
       const res = await cleanupAllLocalSetup(clearCredentials);
       if (clearCredentials) {
-        clearSavedConfig();
+        await clearSavedConfig();
         setConfig(null);
         setShowOnboarding(true);
         setEngineAlert(null);
@@ -295,7 +313,7 @@ export default function App() {
     setExitingMode(mode);
     try {
       if (mode === "full") {
-        clearSavedConfig();
+        await clearSavedConfig();
       }
       await exitDesktopApp(mode !== "keep", mode === "full");
     } catch {
@@ -432,11 +450,13 @@ export default function App() {
     </div>
   ) : null;
 
+  if (!configLoaded) return null;
+
   if (!config || showOnboarding) {
     return (
       <>
         <Onboarding
-          initialConfig={null}
+          initialConfig={config}
           onComplete={handleCompleteOnboarding}
         />
         {exitModal}
@@ -791,7 +811,7 @@ export default function App() {
                   adapter={adapter}
                   config={config}
                   onUpdateConfig={(next) => {
-                    saveConfig(next);
+                    void saveConfig(next);
                     setConfig(next);
                   }}
                 />

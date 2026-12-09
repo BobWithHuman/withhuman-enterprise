@@ -107,6 +107,10 @@ export interface BackendAdapter {
   setSessionMark(sessionId: string, state: SessionMarkState, actor: string): Promise<void>;
   deleteSession(sessionId: string): Promise<void>;
   setEngineMode(mode: EngineMode): Promise<void>;
+  /** The mode the engine enforces, from `x-withhuman-mode` on `/v1/hooks/health`; null when it cannot be asked. */
+  getEngineMode(serverUrl: string, userKey: string): Promise<EngineMode | null>;
+  /** Warnings from hook installs that succeeded with something left undone (device not registered); cleared when read. */
+  takeHookWarnings(): string[];
   updateLocalHook(
     kind: string,
     patch: Partial<Pick<LocalHookAgent, "installed" | "mode" | "scope" | "folder">> & { team?: DepartmentTag | string },
@@ -149,6 +153,9 @@ export async function cleanupAllLocalSetup(clearCredentials = false): Promise<{ 
 class HttpBackendAdapter implements BackendAdapter {
   private liveRequests: EmployeeRequest[] = [];
   private liveMode: EngineMode = "shadow";
+  private hookWarnings: string[] = [];
+  /** One snapshot serves every screen asking within a few seconds (the top bar and the page poll it together). */
+  private snapshotCache: { at: number; value: Promise<{ sessions: SessionRecord[]; calls: ToolCall[] } | null> } | null = null;
 
   constructor(
     private baseUrl: string,
@@ -162,10 +169,10 @@ class HttpBackendAdapter implements BackendAdapter {
   private async nativeFetch(
     url: string,
     init?: { method?: string; bearerToken?: string; body?: string }
-  ): Promise<{ status: number; ok: boolean; text: string; latencyMs: number }> {
+  ): Promise<{ status: number; ok: boolean; text: string; latencyMs: number; mode?: string | null }> {
     const invoke = getTauriInvoke();
     if (invoke) {
-      const res = await invoke<{ status: number; ok: boolean; body: string; latency_ms: number; error?: string | null }>(
+      const res = await invoke<{ status: number; ok: boolean; body: string; latency_ms: number; error?: string | null; mode?: string | null }>(
         "http_request",
         {
           req: {
@@ -178,7 +185,7 @@ class HttpBackendAdapter implements BackendAdapter {
         }
       );
       if (res.error) throw new Error(res.error);
-      return { status: res.status, ok: res.ok, text: res.body, latencyMs: res.latency_ms };
+      return { status: res.status, ok: res.ok, text: res.body, latencyMs: res.latency_ms, mode: res.mode ?? null };
     }
 
     const start = performance.now();
@@ -187,7 +194,13 @@ class HttpBackendAdapter implements BackendAdapter {
     if (init?.bearerToken) headers.set("Authorization", `Bearer ${init.bearerToken}`);
     const res = await fetch(url, { method: init?.method ?? "GET", headers, body: init?.body });
     const text = await res.text();
-    return { status: res.status, ok: res.ok, text, latencyMs: Math.round(performance.now() - start) };
+    return {
+      status: res.status,
+      ok: res.ok,
+      text,
+      latencyMs: Math.round(performance.now() - start),
+      mode: res.headers.get("x-withhuman-mode"),
+    };
   }
 
   private async request<T>(path: string, init?: RequestInit, overrideToken?: string): Promise<T> {
@@ -379,17 +392,26 @@ class HttpBackendAdapter implements BackendAdapter {
       throw new ApiError(code, msg);
     }
     const raw = JSON.parse(res.text) as { user: string; clients: string[] };
+    const mode = await this.getEngineMode(serverUrl, userKey).catch(() => null);
     return {
       user: raw.user,
       employeeName: raw.user.split("@")[0],
       department: "사내",
       departmentTag: "개발",
       clients: (raw.clients ?? []).map((id) => ({ id, host: id })),
-      serverMode: "enforce",
+      serverMode: mode ?? "shadow",
     };
   }
 
-  private async loadPgSnapshot(): Promise<{ sessions: SessionRecord[]; calls: ToolCall[] } | null> {
+  private loadPgSnapshot(): Promise<{ sessions: SessionRecord[]; calls: ToolCall[] } | null> {
+    const now = Date.now();
+    if (this.snapshotCache && now - this.snapshotCache.at < 4000) return this.snapshotCache.value;
+    const value = this.fetchPgSnapshot();
+    this.snapshotCache = { at: now, value };
+    return value;
+  }
+
+  private async fetchPgSnapshot(): Promise<{ sessions: SessionRecord[]; calls: ToolCall[] } | null> {
     const invoke = getTauriInvoke();
     if (!invoke || this.role !== "dba" || !this.dbUrl) return null;
     try {
@@ -944,6 +966,24 @@ class HttpBackendAdapter implements BackendAdapter {
     this.liveMode = mode;
   }
 
+  async getEngineMode(serverUrl: string, userKey: string): Promise<EngineMode | null> {
+    const res = await this.nativeFetch(`${serverUrl.replace(/\/$/, "")}/v1/hooks/health`, {
+      bearerToken: userKey.trim(),
+    });
+    const mode = (res.mode ?? "").trim().toLowerCase();
+    if (mode === "enforce" || mode === "shadow" || mode === "record") {
+      this.liveMode = mode;
+      return mode;
+    }
+    return null;
+  }
+
+  takeHookWarnings(): string[] {
+    const out = this.hookWarnings;
+    this.hookWarnings = [];
+    return out;
+  }
+
   async getLocalHooks(): Promise<LocalHookAgent[]> {
     const invoke = getTauriInvoke();
     if (!invoke) {
@@ -1014,7 +1054,7 @@ class HttpBackendAdapter implements BackendAdapter {
       return /^[A-Za-z0-9._-]+$/.test(t.trim()) ? t.trim() : null;
     };
     if (patch.installed !== undefined) {
-      const res = await invoke<{ ok: boolean; message: string }>("run_hook_configure", {
+      const res = await invoke<{ ok: boolean; message: string; warning?: string | null }>("run_hook_configure", {
         params: {
           agent: kind,
           server_url: serverUrl || this.baseUrl,
@@ -1026,6 +1066,7 @@ class HttpBackendAdapter implements BackendAdapter {
         },
       });
       if (!res.ok) throw new Error(res.message);
+      if (res.warning) this.hookWarnings.push(`${kind}: ${res.warning}`);
     }
     return this.getLocalHooks();
   }
@@ -1216,24 +1257,69 @@ export function getBackendAdapter(config?: AppConfig | null): BackendAdapter {
 
 const STORAGE_KEY = "withhuman.enterprise.config.v2";
 
-export function loadSavedConfig(): AppConfig | null {
+/**
+ * Fields kept out of localStorage: in the desktop app they go to `~/.withhuman/app-secrets.json`
+ * (readable by the user only) through `save_app_secrets`. In a browser preview, with no such
+ * file, they are not kept at all and are asked for again.
+ */
+const SECRET_FIELDS = ["userKey", "adminToken", "dbPassword", "jevApiKey"] as const;
+
+export async function loadSavedConfig(): Promise<AppConfig | null> {
+  let stored: Record<string, unknown>;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as AppConfig) : null;
+    if (!raw) return null;
+    stored = JSON.parse(raw) as Record<string, unknown>;
   } catch {
     return null;
   }
+  const invoke = getTauriInvoke();
+  const secrets: Record<string, string> = invoke
+    ? await invoke<Record<string, string>>("load_app_secrets").catch(() => ({}))
+    : {};
+  // A config saved by an earlier version still holds its secrets inline: move them out.
+  const inline = SECRET_FIELDS.some((f) => typeof stored[f] === "string" && stored[f] !== "");
+  const config = { ...stored } as Record<string, unknown>;
+  for (const f of SECRET_FIELDS) {
+    if (secrets[f]) config[f] = secrets[f];
+    else if (config[f] === undefined) config[f] = "";
+  }
+  const role = config.role;
+  if (role !== "employee" && role !== "dba") return null;
+  if (role === "employee" && !(config.serverUrl && config.userKey)) return null;
+  if (role === "dba" && !(config.serverUrl && config.adminToken)) return null;
+  if (inline) await saveConfig(config as unknown as AppConfig);
+  return config as unknown as AppConfig;
 }
 
-export function saveConfig(config: AppConfig | null): void {
+export async function saveConfig(config: AppConfig | null): Promise<void> {
+  const invoke = getTauriInvoke();
   try {
-    if (!config) localStorage.removeItem(STORAGE_KEY);
-    else localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+    if (!config) {
+      localStorage.removeItem(STORAGE_KEY);
+      if (invoke) await invoke("save_app_secrets", { secrets: {} }).catch(() => undefined);
+      return;
+    }
+    const plain = { ...config } as Record<string, unknown>;
+    const secrets: Record<string, string> = {};
+    for (const f of SECRET_FIELDS) {
+      if (typeof plain[f] === "string" && plain[f]) secrets[f] = plain[f] as string;
+      delete plain[f];
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(plain));
+    if (invoke) await invoke("save_app_secrets", { secrets }).catch(() => undefined);
   } catch {
     // ignore storage quota errors
   }
 }
 
-export function clearSavedConfig(): void {
-  saveConfig(null);
+export function clearSavedConfig(): Promise<void> {
+  return saveConfig(null);
+}
+
+/** Reads a CA certificate from a path the user typed (desktop app only). */
+export async function readPemFile(path: string): Promise<string> {
+  const invoke = getTauriInvoke();
+  if (!invoke) throw new Error("경로로 읽기는 데스크톱 앱에서만 됩니다. 파일 선택을 사용하세요.");
+  return invoke<string>("read_pem_file", { path });
 }

@@ -22,7 +22,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { getBackendAdapter } from "@/api/client";
+import { getBackendAdapter, readPemFile } from "@/api/client";
 import {
   ApiError,
   type AppConfig,
@@ -72,7 +72,9 @@ export default function Onboarding({
   onComplete: (config: AppConfig) => void;
   onCancel?: () => void;
 }) {
-  const [role, setRole] = useState<UserRole>(initialConfig?.role ?? "personal");
+  // The personal role installs hooks that post to a local engine (127.0.0.1:47380) this app
+  // never starts, so every call would be denied: the company app offers employee and officer only.
+  const [role, setRole] = useState<UserRole>(initialConfig?.role === "dba" ? "dba" : "employee");
   const [step, setStep] = useState<Step>("start");
   const [connectionMode] = useState<"demo" | "live">("live");
 
@@ -107,8 +109,41 @@ export default function Onboarding({
   const [caCertPath, setCaCertPath] = useState(initialConfig?.caCertPath ?? "");
   const [caCertPem, setCaCertPem] = useState(initialConfig?.caCertPem ?? "");
 
+  const [caPathError, setCaPathError] = useState<string | null>(null);
+
+  // A typed path (the picker gives a bare file name and the content) is read by the app itself.
+  useEffect(() => {
+    const path = caCertPath.trim();
+    if (!/[\\/]/.test(path)) return;
+    let alive = true;
+    const timer = setTimeout(() => {
+      readPemFile(path)
+        .then((pem) => {
+          if (!alive) return;
+          setCaCertPem(pem);
+          setCaPathError(null);
+        })
+        .catch((e) => {
+          if (!alive) return;
+          setCaCertPem("");
+          setCaPathError(e instanceof Error ? e.message : String(e));
+        });
+    }, 400);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [caCertPath]);
+
+  const handleTypeCaPath = (v: string) => {
+    setCaCertPath(v);
+    setCaPathError(null);
+    if (!v.trim()) setCaCertPem("");
+  };
+
   const handlePickPemFile = (file: File | null | undefined) => {
     if (!file) return;
+    setCaPathError(null);
     setCaCertPath(file.name);
     const reader = new FileReader();
     reader.onload = () => {
@@ -254,7 +289,8 @@ export default function Onboarding({
     try {
       const info = await adapter.verifyUserKey(serverUrl, userKey);
       setMeInfo(info);
-      setDepartmentTag(info.departmentTag);
+      // The server names no team; the one picked here stays. Its mode is the engine's own.
+      setHookMode(info.serverMode);
     } catch (e) {
       if (e instanceof ApiError) {
         setKeyError({ status: e.status, message: e.message });
@@ -342,6 +378,7 @@ export default function Onboarding({
           hookErrors.push(`${kind}: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
+      hookErrors.push(...adapter.takeHookWarnings());
       if (hookErrors.length > 0) {
         window.alert(`훅 설치 중 오류:\n${hookErrors.join("\n")}\n\n세션 화면의 '에이전트 훅' 탭에서 다시 설치할 수 있습니다.`);
       }
@@ -840,12 +877,6 @@ export default function Onboarding({
 
               <div className="flex w-full flex-col gap-2 rounded-2xl border border-[#e4e4e7] bg-white p-3 shadow-[0_4px_20px_rgba(42,27,73,0.05)]">
                 <RoleChoice
-                  selected={role === "personal"}
-                  onClick={() => setRole("personal")}
-                  icon={<Laptop className="size-5" strokeWidth={2.1} />}
-                  title="개인 사용자"
-                />
-                <RoleChoice
                   selected={role === "employee"}
                   onClick={() => setRole("employee")}
                   icon={<User className="size-5" strokeWidth={2.1} />}
@@ -874,7 +905,7 @@ export default function Onboarding({
                   <Label>서버 주소</Label>
                   <InputField mono value={serverUrl} onChange={setServerUrl} placeholder="https://<서버>:8080" />
                   <Label>CA 인증서</Label>
-                  <PemFilePicker value={caCertPath} loaded={!!caCertPem} onChange={setCaCertPath} onPickFile={handlePickPemFile} />
+                  <PemFilePicker value={caCertPath} loaded={!!caCertPem} error={caPathError} onChange={handleTypeCaPath} onPickFile={handlePickPemFile} />
                 </div>
               </div>
 
@@ -963,7 +994,7 @@ export default function Onboarding({
               </div>
 
               <div className="flex w-full flex-col gap-2">
-                <span className="px-1 text-[12.5px] font-semibold text-[#18181b]">모드 설정</span>
+                <span className="px-1 text-[12.5px] font-semibold text-[#18181b]">서버 모드</span>
                 <div className="grid w-full grid-cols-3 gap-2">
                   {(
                     [
@@ -973,21 +1004,20 @@ export default function Onboarding({
                     ] as [EngineMode, string, string][]
                   ).map(([m, title, desc]) => {
                     const active = hookMode === m;
+                    // The engine's mode is the server's (WITHHUMAN_MODE in server.env); shown, not chosen.
                     return (
-                      <button
+                      <div
                         key={m}
-                        type="button"
-                        onClick={() => setHookMode(m)}
                         className={cn(
-                          "flex flex-col items-start gap-0.5 rounded-xl border p-3 text-left transition-colors",
+                          "flex flex-col items-start gap-0.5 rounded-xl border p-3 text-left",
                           active
                             ? "border-[#18181b] bg-[#f4f4f5]/70 text-[#18181b]"
-                            : "border-[#e4e4e7] bg-white text-[#71717a] hover:bg-[#f4f4f5]"
+                            : "border-[#e4e4e7] bg-white text-[#71717a] opacity-50"
                         )}
                       >
                         <span className="text-[13px] font-semibold text-[#18181b]">{title}</span>
                         <span className="text-[11px] text-[#71717a]">{desc}</span>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -1112,7 +1142,7 @@ export default function Onboarding({
                     placeholder="예: https://192.168.45.193:8080"
                   />
                   <Label>CA 인증서</Label>
-                  <PemFilePicker value={caCertPath} loaded={!!caCertPem} onChange={setCaCertPath} onPickFile={handlePickPemFile} />
+                  <PemFilePicker value={caCertPath} loaded={!!caCertPem} error={caPathError} onChange={handleTypeCaPath} onPickFile={handlePickPemFile} />
                   <Label>DB 주소</Label>
                   <InputField
                     mono
@@ -1323,15 +1353,18 @@ function ReadyRow({ icon: Icon, title, detail }: { icon: typeof Server; title: s
 function PemFilePicker({
   value,
   loaded,
+  error,
   onChange,
   onPickFile,
 }: {
   value: string;
   loaded: boolean;
+  error?: string | null;
   onChange: (v: string) => void;
   onPickFile: (file: File | null | undefined) => void;
 }) {
   return (
+    <div className="flex flex-col gap-1">
     <div className="flex items-center gap-2">
       <InputField mono value={value} onChange={onChange} placeholder="ca.pem 파일 선택 또는 경로 입력 (선택)" />
       <label className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#e4e4e7] bg-[#f4f4f5] px-3 text-[12px] font-medium text-[#18181b] hover:bg-[#f4f4f5]">
@@ -1344,6 +1377,8 @@ function PemFilePicker({
           onChange={(e) => onPickFile(e.target.files?.[0])}
         />
       </label>
+    </div>
+    {error && <span className="text-[11.5px] text-[#dc2626]">{error}</span>}
     </div>
   );
 }
