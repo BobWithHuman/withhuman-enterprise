@@ -26,5 +26,6 @@ bash withhuman-pilot/make-bundle.sh --server https://<서버>:8080 --ca ca.pem -
 
 - 관리자 권한은 CA 등록·Wazuh 설치에서만 한 번 묻습니다(Windows UAC, macOS·Linux sudo).
 - 서버가 꺼지거나 닿지 않으면 훅은 호출을 막지 않고 통과시킵니다(Claude `--on-unreachable allow`, 그 밖의 에이전트는 설치 때 기록한 엔진 모드). 키를 해지하면 서버가 응답으로 막으므로, 끝낼 때는 해제 후 해지합니다.
-- 해제: `install.ps1 -Uninstall` / `bash install.sh --uninstall` (훅·키·환경변수 삭제, Wazuh는 남김)
+- 해제: Windows는 **설정 > 앱 > 설치된 앱 > WithHuman 파일럿 > 제거** (훅·키·환경변수·CA 인증서·Wazuh 에이전트 모두 삭제). 명령으로는 `install.ps1 -Uninstall [-RemoveWazuh]` / `bash install.sh --uninstall [--remove-wazuh]`
+- 같은 PC를 지웠다가 1시간 안에 다시 설치하면 Wazuh 매니저가 같은 이름을 거절해 에이전트가 Disconnected로 남습니다(1시간 뒤 저절로 붙음). 바로 붙이려면 서버에서 `sudo /var/ossec/bin/agent_control -l`로 옛 ID를 보고 `sudo /var/ossec/bin/manage_agents -r <ID>`
 - 옵션: `--agent claude,codex`, `--team dev`, `--no-ca`, `--no-wazuh`, `--wazuh-manager HOST`, `--wazuh-password PW` (Windows는 `-Agent`, `-NoWazuh` 식)

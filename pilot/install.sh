@@ -3,7 +3,7 @@
 #
 #   ./install.sh --key whk_...                                  (server from pilot.env)
 #   ./install.sh --server https://<server>:8080 --key whk_... [--agent claude,codex] [--team dev]
-#   ./install.sh --uninstall                                    (hooks, key and variables out)
+#   ./install.sh --uninstall [--remove-wazuh]                   (hooks, key, variables and CA out)
 #
 # 1. checks the key against the server, 2. trusts the server's CA (ca.pem beside this script),
 # 3. connects each agent's hooks to the server, 4. installs the Wazuh agent pointed at it.
@@ -34,7 +34,7 @@ fi
 server="${WITHHUMAN_SERVER:-$server}"
 key="${WITHHUMAN_KEY:-}"
 agents="${WITHHUMAN_AGENT:-${agents:-claude}}"
-with_ca=1 with_wazuh=1 uninstall=0
+with_ca=1 with_wazuh=1 uninstall=0 remove_wazuh=0
 
 die() { echo "오류: $*" >&2; exit 1; }
 step() { printf '\n== %s\n' "$*"; }
@@ -50,6 +50,7 @@ while [ $# -gt 0 ]; do
         --no-ca) with_ca=0 ;;
         --no-wazuh) with_wazuh=0 ;;
         --uninstall) uninstall=1 ;;
+        --remove-wazuh) remove_wazuh=1 ;;
         -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
         *) die "모르는 옵션: $1 (--help)" ;;
     esac
@@ -70,15 +71,70 @@ if [ "$uninstall" = 1 ]; then
     step "환경변수 해제"
     "$python" "$helper" claude-env clear
     "$python" "$helper" env-clear
-    rm -f "$HOME/.config/withhuman/key"
+    rm -f "$HOME/.config/withhuman/key" "$HOME/.config/withhuman/engine-mode.json"
+
+    # The CA this script trusted at install (the copy in ~/.withhuman is how it is found).
+    our_ca="$HOME/.withhuman/ca.pem"
+    if [ -f "$our_ca" ]; then
+        step "CA 인증서 제거"
+        case "$(uname -s)" in
+            Darwin)
+                sha1="$(openssl x509 -noout -fingerprint -sha1 -in "$our_ca" | cut -d= -f2 | tr -d :)"
+                # The certificate only: taking its trust setting too (-t, or remove-trusted-cert)
+                # waits for an authorization dialog, and a setting with no certificate trusts
+                # nothing. Given 20 seconds, in case this macOS asks anyway.
+                sudo -v
+                sudo security delete-certificate -Z "$sha1" /Library/Keychains/System.keychain >/dev/null 2>&1 &
+                del=$!
+                for _ in $(seq 20); do kill -0 "$del" 2>/dev/null || break; sleep 1; done
+                if kill -0 "$del" 2>/dev/null; then
+                    sudo kill "$del" 2>/dev/null || true
+                    echo "키체인 삭제가 응답하지 않습니다. 키체인 접근 > 시스템에서 직접 지우세요" >&2
+                elif wait "$del"; then
+                    echo "시스템 키체인에서 삭제"
+                fi ;;
+            Linux)
+                if [ -f /usr/local/share/ca-certificates/withhuman-ca.crt ]; then
+                    sudo rm -f /usr/local/share/ca-certificates/withhuman-ca.crt
+                    sudo update-ca-certificates >/dev/null
+                    echo "OS 신뢰 저장소에서 삭제"
+                elif [ -f /etc/pki/ca-trust/source/anchors/withhuman-ca.crt ]; then
+                    sudo rm -f /etc/pki/ca-trust/source/anchors/withhuman-ca.crt
+                    sudo update-ca-trust
+                    echo "OS 신뢰 저장소에서 삭제"
+                fi ;;
+        esac
+        rm -f "$our_ca"
+    fi
+
+    if [ "$remove_wazuh" = 1 ]; then
+        step "Wazuh 에이전트 제거"
+        case "$(uname -s)" in
+            Darwin)
+                if [ -d /Library/Ossec ]; then
+                    sudo /Library/Ossec/bin/wazuh-control stop >/dev/null 2>&1 || true
+                    sudo launchctl bootout system /Library/LaunchDaemons/com.wazuh.agent.plist 2>/dev/null || true
+                    sudo rm -f /Library/LaunchDaemons/com.wazuh.agent.plist
+                    sudo rm -rf /Library/Ossec /Library/StartupItems/WAZUH
+                    sudo dscl . -delete /Users/wazuh 2>/dev/null || true
+                    sudo dscl . -delete /Groups/wazuh 2>/dev/null || true
+                    sudo pkgutil --forget com.wazuh.pkg.wazuh-agent >/dev/null 2>&1 || true
+                    echo "삭제됨"
+                fi ;;
+            Linux)
+                if command -v dpkg >/dev/null && dpkg -s wazuh-agent >/dev/null 2>&1; then
+                    sudo apt-mark unhold wazuh-agent >/dev/null
+                    sudo apt-get purge -y wazuh-agent >/dev/null
+                    echo "삭제됨"
+                elif command -v rpm >/dev/null && rpm -q wazuh-agent >/dev/null 2>&1; then
+                    sudo rpm -e wazuh-agent
+                    echo "삭제됨"
+                fi ;;
+        esac
+    fi
     echo
     echo "완료. 열려 있는 터미널·IDE를 모두 닫았다 다시 여세요."
-    echo "Wazuh 에이전트는 회사 자산이라 남겨 둡니다. 지우려면:"
-    if [ "$(uname -s)" = Darwin ]; then
-        echo "  sudo /Library/Ossec/bin/wazuh-control stop && sudo /bin/rm -r /Library/Ossec && sudo pkgutil --forget com.wazuh.pkg.wazuh-agent"
-    else
-        echo "  sudo systemctl disable --now wazuh-agent && sudo apt-get remove -y wazuh-agent   (RHEL: sudo rpm -e wazuh-agent)"
-    fi
+    [ "$remove_wazuh" = 1 ] || echo "Wazuh 에이전트는 남겨 두었습니다. 함께 지우려면: $0 --uninstall --remove-wazuh"
     exit 0
 fi
 

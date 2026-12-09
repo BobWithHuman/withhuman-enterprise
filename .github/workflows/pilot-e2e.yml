@@ -1,0 +1,214 @@
+# Runs the pilot workstation scripts for real on Windows (Windows PowerShell 5.1) and macOS,
+# against pilot/test/mock_server.py behind a self-signed CA, as an employee would: unpack the
+# bundle, install with a key, run the Claude hook as Claude runs it, stop the server and run it
+# again, then uninstall.
+name: Pilot scripts end to end
+
+on:
+  push:
+    paths: ["pilot/**", "src-tauri/embedded_client/**", ".github/workflows/pilot-e2e.yml"]
+  pull_request:
+    paths: ["pilot/**", "src-tauri/embedded_client/**", ".github/workflows/pilot-e2e.yml"]
+  workflow_dispatch:
+
+env:
+  PILOT_KEY: whk_0123456789abcdef_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  REVOKED_KEY: whk_ffffffffffffffff_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+
+jobs:
+  bundle:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: CA and server certificate (localhost)
+        run: |
+          set -eu
+          mkdir out
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=WithHuman Pilot Test CA" \
+            -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+            -keyout ca.key -out out/ca.pem
+          openssl req -newkey rsa:2048 -nodes -subj "/CN=localhost" -keyout out/server.key -out server.csr
+          printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' > ext.cnf
+          openssl x509 -req -in server.csr -CA out/ca.pem -CAkey ca.key -CAcreateserial -days 2 \
+            -extfile ext.cnf -out out/server.crt
+      - name: Bundle as the officer makes it
+        run: |
+          ./pilot/make-bundle.sh --server https://localhost:8443 --ca out/ca.pem \
+            --agent claude,codex -o out/withhuman-pilot.zip
+          cp pilot/test/mock_server.py out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pilot
+          path: out/
+
+  windows:
+    needs: bundle
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pilot
+          path: kit
+      - name: Windows PowerShell version
+        run: $PSVersionTable.PSVersion; py -3 --version; Get-Command python | Select-Object Source
+      - name: Unpack as the employee does
+        run: Expand-Archive -Path kit\withhuman-pilot.zip -DestinationPath $HOME\Downloads\pilot
+      - name: Start the stand-in server
+        run: |
+          Start-Process py -ArgumentList "-3", "kit\mock_server.py", "kit\server.crt", "kit\server.key" -WindowStyle Hidden
+          Start-Sleep 3
+          Get-NetTCPConnection -LocalPort 8443 -State Listen
+      - name: A revoked key stops the install with a message
+        run: |
+          # Actions starts every step with "Stop": a child's stderr through 2>&1 would end the step.
+          $ErrorActionPreference = "Continue"
+          $out = powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\Downloads\pilot\withhuman-pilot\install.ps1" -Key $env:REVOKED_KEY 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $out
+          if ($code -ne 1) { throw "exit $code, expected 1" }
+          # Windows PowerShell 5.1 reads this step's file (no BOM) as ANSI: spell the Korean as code points.
+          if ($out -notmatch [regex]::Unescape("\uD574\uC9C0")) { throw "no revoked-key message" }
+          if (Test-Path "$HOME\.claude\settings.json") { throw "settings written for a revoked key" }
+          exit 0
+      - name: Install (key only, server from pilot.env; a broken py launcher first on PATH)
+        run: |
+          # A py.bat that fails on stderr, as a py launcher with no Python 3 does: the script must
+          # go on to python instead of stopping (Windows PowerShell 5.1, redirected stderr).
+          New-Item -ItemType Directory -Force C:\brokenpy | Out-Null
+          Set-Content C:\brokenpy\py.bat "@echo No installed Python found! 1>&2`r`n@exit /b 103" -Encoding Ascii
+          $env:PATH = "C:\brokenpy;$env:PATH"
+          (Get-Command py).Source
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\Downloads\pilot\withhuman-pilot\install.ps1" -Key $env:PILOT_KEY
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 exit $LASTEXITCODE" }
+      - name: Check what the install left
+        run: |
+          $ErrorActionPreference = "Stop"
+          $s = Get-Content "$HOME\.claude\settings.json" -Raw | ConvertFrom-Json
+          "PreToolUse: " + $s.hooks.PreToolUse[0].hooks[0].command
+          "events:     " + (($s.hooks | Get-Member -MemberType NoteProperty).Name -join ",")
+          "env:        " + ($s.env | ConvertTo-Json -Compress)
+          if ($s.env.WITHHUMAN_KEY -ne $env:PILOT_KEY) { throw "WITHHUMAN_KEY not in Claude env" }
+          if ($s.env.SSL_CERT_FILE) { throw "SSL_CERT_FILE written to Claude env" }
+          if (-not (Test-Path $s.env.NODE_EXTRA_CA_CERTS)) { throw "NODE_EXTRA_CA_CERTS path missing" }
+          $ca = Get-ChildItem Cert:\LocalMachine\Root | Where-Object Subject -like "*WithHuman Pilot Test CA*"
+          if (-not $ca) { throw "CA not in LocalMachine\Root" }
+          "CA:         " + $ca.Thumbprint
+          $u = (Get-Content "$HOME\.config\withhuman\on-unreachable" -Raw).Trim()
+          if ($u -ne "allow") { throw "on-unreachable is '$u'" }
+          "mode file:  " + (Get-Content "$HOME\.config\withhuman\engine-mode.json" -Raw)
+          "HKCU key:   " + ((Get-ItemProperty HKCU:\Environment).WITHHUMAN_KEY -ne $null)
+          Get-Service WazuhSvc | Format-Table -AutoSize
+          Select-String -Path "${env:ProgramFiles(x86)}\ossec-agent\ossec.conf" -Pattern "<address>" | ForEach-Object Line
+          "codex:      " + (Test-Path "$HOME\.codex\hooks.json")
+          $entry = Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WithHumanPilot
+          "apps entry: " + $entry.DisplayName + " | " + $entry.UninstallString
+          if (-not (Test-Path "$env:LOCALAPPDATA\WithHuman\pilot\client\configure.py")) { throw "kept copy missing" }
+          "--- server saw"
+          Get-Content kit\requests.log
+      - name: Node trusts the server through NODE_EXTRA_CA_CERTS (Claude's HTTP hooks)
+        run: |
+          $s = Get-Content "$HOME\.claude\settings.json" -Raw | ConvertFrom-Json
+          $env:NODE_EXTRA_CA_CERTS = $s.env.NODE_EXTRA_CA_CERTS
+          node -e "require('https').get('https://localhost:8443/v1/hooks/health',r=>{console.log('node status',r.statusCode);process.exit(r.statusCode===200?0:1)}).on('error',e=>{console.error(e.message);process.exit(1)})"
+          if ($LASTEXITCODE -ne 0) { throw "node could not verify the server" }
+      - name: Run the PreToolUse hook as Claude does (server up, then down)
+        run: |
+          $s = Get-Content "$HOME\.claude\settings.json" -Raw | ConvertFrom-Json
+          $command = $s.hooks.PreToolUse[0].hooks[0].command
+          $event = '{"session_id":"e2e","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"dir"},"tool_use_id":"t1","cwd":"C:\\"}'
+          Set-Content -Path event.json -Value $event -Encoding Ascii
+          "== cmd, server up"
+          cmd /c "$command < event.json"; "exit=$LASTEXITCODE"
+          "== bash, server up"
+          & "C:\Program Files\Git\bin\bash.exe" -c "$($command -replace '\\','/') < event.json"; "exit=$LASTEXITCODE"
+          Get-Process py, python -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 2
+          "== cmd, server down"
+          $out = cmd /c "$command < event.json 2>nul"
+          "stdout=[$out] exit=$LASTEXITCODE"
+          if ($out -match '"deny"') { throw "hook denied while the server is down" }
+          "--- server saw"
+          Get-Content kit\requests.log | Select-String "PreToolUse"
+      - name: Uninstall from Settings > Apps (bundle already deleted)
+        run: |
+          Remove-Item -Recurse -Force "$HOME\Downloads\pilot"
+          $entry = Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WithHumanPilot
+          # As Settings runs it, without the closing "press Enter" (no console to answer it here).
+          $command = $entry.UninstallString -replace " -FromSettings", ""
+          $command
+          cmd /c $command
+          if ($LASTEXITCODE -ne 0) { throw "uninstall exit $LASTEXITCODE" }
+          Start-Sleep 6
+          $raw = Get-Content "$HOME\.claude\settings.json" -Raw
+          $raw
+          if ($raw -match "v1/hooks|WITHHUMAN_KEY") { throw "WithHuman left in Claude settings" }
+          if ((Get-ItemProperty HKCU:\Environment).WITHHUMAN_KEY) { throw "WITHHUMAN_KEY left in HKCU" }
+          if (Get-ChildItem Cert:\LocalMachine\Root | Where-Object Subject -like "*WithHuman Pilot Test CA*") { throw "CA left in Root" }
+          if (Get-Service WazuhSvc -ErrorAction SilentlyContinue) { throw "Wazuh agent left" }
+          if (Test-Path HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WithHumanPilot) { throw "apps entry left" }
+          if (Test-Path "$env:LOCALAPPDATA\WithHuman\pilot") { throw "kept copy left" }
+          if (Test-Path "$HOME\.config\withhuman\on-unreachable") { throw "on-unreachable left" }
+          "all removed"
+
+  macos:
+    needs: bundle
+    runs-on: macos-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pilot
+          path: kit
+      - name: Unpack and start the stand-in server
+        run: |
+          mkdir -p ~/Downloads/pilot && unzip -q kit/withhuman-pilot.zip -d ~/Downloads/pilot
+          python3 kit/mock_server.py kit/server.crt kit/server.key > /dev/null 2>&1 &
+          sleep 3
+      - name: A revoked key stops the install with a message
+        run: |
+          set +e
+          out=$(bash ~/Downloads/pilot/withhuman-pilot/install.sh --key "$REVOKED_KEY" 2>&1); code=$?
+          echo "$out"
+          [ "$code" = 1 ] && echo "$out" | grep -q "해지된 키" && [ ! -f ~/.claude/settings.json ]
+      - name: Install
+        run: bash ~/Downloads/pilot/withhuman-pilot/install.sh --key "$PILOT_KEY"
+      - name: Node trusts the server through NODE_EXTRA_CA_CERTS (Claude's HTTP hooks)
+        run: |
+          export NODE_EXTRA_CA_CERTS=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.claude/settings.json')))['env']['NODE_EXTRA_CA_CERTS'])")
+          node -e "require('https').get('https://localhost:8443/v1/hooks/health',r=>{console.log('node status',r.statusCode);process.exit(r.statusCode===200?0:1)}).on('error',e=>{console.error(e.message);process.exit(1)})"
+      - name: Check what the install left
+        run: |
+          set -eu
+          python3 -c "
+          import json, os, sys
+          s = json.load(open(os.path.expanduser('~/.claude/settings.json')))
+          print('PreToolUse:', s['hooks']['PreToolUse'][0]['hooks'][0]['command'])
+          print('env:', s['env'])
+          assert s['env']['WITHHUMAN_KEY'] == os.environ['PILOT_KEY']
+          assert 'SSL_CERT_FILE' not in s['env']
+          "
+          security find-certificate -c "WithHuman Pilot Test CA" /Library/Keychains/System.keychain > /dev/null && echo "CA in System keychain"
+          cat ~/.config/withhuman/on-unreachable ~/.config/withhuman/engine-mode.json; echo
+          sudo grep "<address>" /Library/Ossec/etc/ossec.conf
+          sudo /Library/Ossec/bin/wazuh-control status | head -3 || true
+          echo "--- server saw"; cat kit/requests.log
+      - name: Run the PreToolUse hook as Claude does (server up, then down)
+        run: |
+          command=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.claude/settings.json')))['hooks']['PreToolUse'][0]['hooks'][0]['command'])")
+          event='{"session_id":"e2e","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"},"tool_use_id":"t1","cwd":"/tmp"}'
+          echo "== server up"; echo "$event" | sh -c "$command"; echo " exit=$?"
+          pkill -f mock_server.py; sleep 1
+          echo "== server down"; out=$(echo "$event" | sh -c "$command" 2>/dev/null); echo "stdout=[$out] exit=$?"
+          case "$out" in *'"deny"'*) echo "denied while the server is down"; exit 1 ;; esac
+      - name: Uninstall with the Wazuh agent
+        timeout-minutes: 4
+        run: |
+          bash -x ~/Downloads/pilot/withhuman-pilot/install.sh --uninstall --remove-wazuh < /dev/null
+          ! grep -q "v1/hooks\|WITHHUMAN_KEY" ~/.claude/settings.json
+          ! grep -q "WITHHUMAN_KEY" ~/.zshrc ~/.bashrc ~/.bash_profile 2>/dev/null
+          ! security find-certificate -c "WithHuman Pilot Test CA" /Library/Keychains/System.keychain >/dev/null 2>&1
+          [ ! -d /Library/Ossec ]
+          [ ! -f ~/.withhuman/ca.pem ]
+          echo "all removed"
