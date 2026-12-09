@@ -123,6 +123,24 @@ function getTauriInvoke(): TauriInvoke | null {
   return typeof w.__TAURI_INTERNALS__?.invoke === "function" ? w.__TAURI_INTERNALS__.invoke : null;
 }
 
+export async function exitDesktopApp(cleanupHooks: boolean, clearCredentials = false): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) {
+    window.close();
+    return;
+  }
+  await invoke<void>("exit_app", { cleanupHooks, clearCredentials });
+}
+
+export async function cleanupAllLocalSetup(clearCredentials = false): Promise<{ ok: boolean; message: string }> {
+  const invoke = getTauriInvoke();
+  if (!invoke) {
+    return { ok: false, message: "데스크톱 앱 환경에서만 로컬 훅·환경변수를 해제할 수 있습니다." };
+  }
+  const res = await invoke<{ ok: boolean; message: string }>("cleanup_all_local_setup", { clearCredentials });
+  return { ok: res.ok, message: res.message };
+}
+
 /**
  * Live HTTP + Tauri Native PostgreSQL adapter implementing `2026-12-08-viewer-handoff.md`:
  * - Zero fallback to mock data: every screen reads directly from `withhuman-server` (`/v1/me/*`, `/v1/admin/*`, `/healthz`)
@@ -1214,4 +1232,8 @@ export function saveConfig(config: AppConfig | null): void {
   } catch {
     // ignore storage quota errors
   }
+}
+
+export function clearSavedConfig(): void {
+  saveConfig(null);
 }
