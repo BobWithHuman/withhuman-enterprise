@@ -1,7 +1,7 @@
 import { Check, Fingerprint, FolderOpen, KeyRound, Laptop, Loader2, RefreshCw, Unlink } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cleanupAllLocalSetup, type BackendAdapter } from "@/api/client";
-import type { EmployeeOnboardingConfig, EngineMode, LocalHookAgent } from "@/api/types";
+import type { EmployeeOnboardingConfig, LocalHookAgent } from "@/api/types";
 import { AgentLogo } from "@/components/AgentLogo";
 import { Chip, EngineBadge, PageHeader, Panel } from "@/components/kit";
 import { ago, cn } from "@/lib/utils";
@@ -21,7 +21,35 @@ export default function HooksPage({
   const [busy, setBusy] = useState<string | null>(null);
   const [hookError, setHookError] = useState<string | null>(null);
   const [hookNotice, setHookNotice] = useState<string | null>(null);
-  const [serverPingMs, setServerPingMs] = useState<number>(14);
+  const [serverPingMs, setServerPingMs] = useState<number | null>(null);
+  const [serverDown, setServerDown] = useState(false);
+
+  const showWarnings = () => {
+    const warnings = adapter.takeHookWarnings();
+    if (warnings.length > 0) setHookError(warnings.join("\n"));
+  };
+
+  // The server's answer time and mode as they are now, not as they were at setup.
+  useEffect(() => {
+    let alive = true;
+    adapter.testEmployeeServer(config.serverUrl).then((res) => {
+      if (!alive) return;
+      setServerDown(!res.ok);
+      setServerPingMs(res.ok ? res.latencyMs : null);
+    });
+    if (config.userKey) {
+      adapter
+        .getEngineMode(config.serverUrl, config.userKey)
+        .then((mode) => {
+          if (alive && mode && mode !== config.serverMode) onUpdateConfig?.({ ...config, serverMode: mode });
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adapter, config.serverUrl, config.userKey]);
 
   useEffect(() => {
     adapter.getLocalHooks().then((list) => {
@@ -52,6 +80,7 @@ export default function HooksPage({
         config.userKey
       );
       setAgents(next);
+      showWarnings();
     } catch (e) {
       setHookError(`${a.name}: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -71,6 +100,7 @@ export default function HooksPage({
         config.userKey
       );
       setAgents(next);
+      showWarnings();
       const nextFolders = { ...(config.agentFolders ?? {}) };
       if (folder) nextFolders[a.kind] = folder;
       else delete nextFolders[a.kind];
@@ -84,24 +114,13 @@ export default function HooksPage({
     }
   };
 
-  const changeMode = async (mode: EngineMode) => {
-    setBusy("mode");
-    try {
-      await adapter.setEngineMode(mode);
-      onUpdateConfig?.({ ...config, serverMode: mode });
-      const next = await adapter.getLocalHooks();
-      setAgents(next);
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const installAll = async () => {
     setBusy("all");
     setHookError(null);
     try {
       const next = await adapter.installAllLocalHooks(config.serverMode, config.serverUrl, config.userKey, config.departmentTag);
       setAgents(next);
+      showWarnings();
     } catch (e) {
       setHookError(`일괄 설치 실패: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -134,7 +153,8 @@ export default function HooksPage({
   const pingServer = async () => {
     setBusy("ping");
     const res = await adapter.testEmployeeServer(config.serverUrl);
-    if (res.ok) setServerPingMs(res.latencyMs);
+    setServerDown(!res.ok);
+    setServerPingMs(res.ok ? res.latencyMs : null);
     setBusy(null);
   };
 
@@ -146,12 +166,12 @@ export default function HooksPage({
         title="에이전트 훅"
         meta={
           <>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-allow/15 px-2.5 py-0.5 font-mono text-[11.5px] text-allow">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-2.5 py-0.5 font-mono text-[11.5px] text-muted-foreground">
               <Fingerprint className="size-3" />
-              {isPersonal ? "로컬 엔진 · 1.0.11" : `${config.wazuhClientId} · 활성`}
+              {isPersonal ? "로컬 엔진" : config.wazuhClientId || "-"}
             </span>
-            <span className="font-mono text-[11.5px] text-muted-foreground">
-              {config.serverUrl} · {serverPingMs}ms
+            <span className={cn("font-mono text-[11.5px]", serverDown ? "text-deny" : "text-muted-foreground")}>
+              {config.serverUrl} · {serverDown ? "연결 안 됨" : serverPingMs === null ? "…" : `${serverPingMs}ms`}
             </span>
           </>
         }
@@ -178,7 +198,7 @@ export default function HooksPage({
       <div className="scroll flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6">
         <div className="mx-auto flex w-full max-w-[780px] flex-col gap-4">
           {hookError && (
-            <div className="rounded-lg border border-deny/30 bg-deny/10 px-3.5 py-2.5 text-[12.5px] font-medium text-deny">
+            <div className="whitespace-pre-line rounded-lg border border-deny/30 bg-deny/10 px-3.5 py-2.5 text-[12.5px] font-medium text-deny">
               {hookError}
             </div>
           )}
@@ -195,28 +215,11 @@ export default function HooksPage({
                 {config.wazuhAgentName}
               </span>
             }
-            aside={
-              <div className="inline-flex rounded-md border bg-secondary p-0.5 text-[11.5px]">
-                {(["enforce", "shadow", "record"] as EngineMode[]).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    disabled={busy === "mode"}
-                    onClick={() => changeMode(m)}
-                    className={cn(
-                      "rounded px-2 py-0.5 font-medium transition-colors",
-                      config.serverMode === m ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {m}
-                  </button>
-                ))}
-              </div>
-            }
+            aside={<EngineBadge mode={config.serverMode} />}
           >
             <div className="grid grid-cols-4 gap-3 text-[12px]">
               <InfoCell label="사용자" value={isPersonal ? "개인 사용자 (로컬)" : `${config.employeeName} · ${config.departmentTag}`} />
-              <InfoCell label={isPersonal ? "엔진" : "인증 키"} value={isPersonal ? "WithHuman 1.0.11" : `${config.userKey.slice(0, 8)}••••`} mono />
+              <InfoCell label={isPersonal ? "엔진" : "인증 키"} value={isPersonal ? "WithHuman" : `${config.userKey.slice(0, 8)}••••`} mono />
               <InfoCell label={isPersonal ? "로컬 주소" : "회사 서버"} value={config.serverUrl.replace(/^https?:\/\//, "")} mono />
               <InfoCell label="설치된 훅" value={`${installedCount} / ${agents.filter((a) => a.found).length}`} mono />
             </div>

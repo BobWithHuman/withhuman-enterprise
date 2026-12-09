@@ -20,20 +20,6 @@ import type { DbaOnboardingConfig, EmployeeDevice, SessionRecord, TopologyNode }
 import { Chip, EngineBadge, PageHeader, Panel, SourceMeta } from "@/components/kit";
 import { clock, cn } from "@/lib/utils";
 
-const API_CONTRACT = [
-  { method: "GET", path: "/v1/health", target: "withhuman-server 1.0.11", purpose: "중앙 엔진 · Jev · PostgreSQL 실시간 헬스체크" },
-  { method: "GET", path: "/v1/me", target: "직원 HTTP (Bearer whk_…)", purpose: "사용자 키 본인 확인 및 소속 기기 목록 조회 (401/403/503)" },
-  { method: "GET", path: "/v1/me/sessions?since=", target: "직원 HTTP (Bearer whk_…)", purpose: "본인 소유 기기의 세션 목록 조회 (PG 직접 접속 없음)" },
-  { method: "GET", path: "/v1/me/call-facts?since=", target: "직원 HTTP (Bearer whk_…)", purpose: "본인 세션 호출 요약 조회" },
-  { method: "GET", path: "/v1/me/sessions/{id}/graph · /nodes/{seq}", target: "직원 HTTP (Bearer whk_…)", purpose: "세션 그래프 및 개별 노드 상세 조회" },
-  { method: "POST", path: "/v1/me/calls", target: "직원 HTTP (Bearer whk_…)", purpose: "선택 세션 목록의 호출 내역 조회" },
-  { method: "GET / POST", path: "/v1/admin/keys · /v1/admin/users/{email}/keys", target: "보안팀 Admin API", purpose: "직원 사용자 키(whk_…) 목록 조회 및 신규 발급" },
-  { method: "POST", path: "/v1/admin/keys/{key_id}/revoke", target: "보안팀 Admin API", purpose: "사용자 키 해지 (즉시 403 차단)" },
-  { method: "POST", path: "/v1/admin/clients/{client_id}/stop", target: "보안팀 Admin API", purpose: "단말 킬스위치 (차단/해제) 및 stop-denials 기록" },
-  { method: "POST", path: "/v1/admin/sessions/{id}/mark", target: "PostgreSQL (session_marks)", purpose: "세션별 처리 상태(미처리/조사중/처리) 저장" },
-  { method: "GET", path: "/v1/edr/sightings · /v1/secrets", target: "PostgreSQL + Wazuh 4.14", purpose: "섀도 AI 탐지 및 민감 정보 유입·유출 흐름 조회" },
-];
-
 const fmtClock = (d: Date) =>
   `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
 
@@ -321,33 +307,6 @@ export default function TopologyPage({
           )}
         </Panel>
 
-        {/* Backend Integration Contract */}
-        <Panel title="백엔드 연동 API 규격 (withhuman-core 1.0.11)" count={API_CONTRACT.length} pad={false}>
-          <table className="w-full border-collapse text-left text-[12.5px]">
-            <thead className="border-b text-[11.5px] text-muted-foreground">
-              <tr>
-                <th className="py-2.5 pl-4 pr-3 font-medium">Method</th>
-                <th className="px-3 py-2.5 font-medium">Endpoint</th>
-                <th className="px-3 py-2.5 font-medium">연동 대상</th>
-                <th className="px-3 py-2.5 pr-4 font-medium">역할</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {API_CONTRACT.map((ep) => (
-                <tr key={ep.path} className="hover:bg-accent/50">
-                  <td className="py-2.5 pl-4 pr-3">
-                    <Chip className={ep.method.includes("POST") ? "bg-review/15 text-review" : "bg-primary/15 text-primary"}>
-                      {ep.method}
-                    </Chip>
-                  </td>
-                  <td className="px-3 py-2.5 font-mono text-[12px]">{ep.path}</td>
-                  <td className="px-3 py-2.5 font-mono text-[11.5px] text-muted-foreground">{ep.target}</td>
-                  <td className="px-3 py-2.5 pr-4">{ep.purpose}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Panel>
       </div>
     </div>
   );
