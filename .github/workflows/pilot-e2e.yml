@@ -69,7 +69,8 @@ jobs:
           $code = $LASTEXITCODE
           $out
           if ($code -ne 1) { throw "exit $code, expected 1" }
-          if ($out -notmatch "해지된 키") { throw "no revoked-key message" }
+          # Windows PowerShell 5.1 reads this step's file (no BOM) as ANSI: spell the Korean as code points.
+          if ($out -notmatch [regex]::Unescape("\uD574\uC9C0")) { throw "no revoked-key message" }
           if (Test-Path "$HOME\.claude\settings.json") { throw "settings written for a revoked key" }
       - name: Install (key only, server from pilot.env; a broken py launcher first on PATH)
         run: |
