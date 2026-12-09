@@ -182,6 +182,7 @@ fi
 
 step "3/4 에이전트 훅 연결 ($agents)"
 IFS=',' read -r -a agent_list <<< "$agents"
+skipped=""
 for agent in "${agent_list[@]}"; do
     agent="$(echo "$agent" | tr -d '[:space:]')"
     [ -n "$agent" ] || continue
@@ -192,8 +193,16 @@ for agent in "${agent_list[@]}"; do
     # never stops the user's work; the other agents' bridges follow the engine's mode (step 1).
     unreachable=()
     [ "$agent" = claude ] && unreachable=(--on-unreachable allow)
-    "${run_env[@]}" "$python" "$configure" --agent "$agent" --scope user \
-        --server "$server" --key "$key" ${team:+--team "$team"} ${unreachable[@]+"${unreachable[@]}"}
+    # Hermes is set up per profile (HERMES_HOME) and OpenClaw per state folder: no --scope.
+    scope=(--scope user)
+    case "$agent" in hermes|openclaw) scope=() ;; esac
+    # One agent that cannot be set up (not installed on this PC) does not stop the others.
+    if ! "${run_env[@]}" "$python" "$configure" --agent "$agent" ${scope[@]+"${scope[@]}"} \
+        --server "$server" --key "$key" ${team:+--team "$team"} ${unreachable[@]+"${unreachable[@]}"}; then
+        echo "경고: $agent 연결 실패, 건너뜀" >&2
+        skipped="$skipped $agent"
+        continue
+    fi
     if [ "$agent" = claude ]; then
         "$python" "$helper" claude-env set --key "$key" ${ca:+--ca "$ca"}
         echo "~/.claude/settings.json: WITHHUMAN_KEY${ca:+, NODE_EXTRA_CA_CERTS} 설정"
@@ -248,4 +257,5 @@ fi
 
 echo
 echo "완료 ($user). 열려 있는 터미널·IDE를 모두 닫았다 다시 연 뒤 에이전트를 쓰세요."
+[ -z "$skipped" ] || echo "연결하지 못한 에이전트:$skipped"
 echo "해제: $0 --uninstall"

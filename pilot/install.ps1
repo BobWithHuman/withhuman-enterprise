@@ -193,6 +193,7 @@ else {
 
 Step "3/4 에이전트 훅 연결 ($Agent)"
 $TeamArgs = @(); if ($Team) { $TeamArgs = @("--team", $Team) }
+$Skipped = @()
 foreach ($name in ($Agent -split ",")) {
     $name = $name.Trim()
     if (-not $name) { continue }
@@ -205,9 +206,19 @@ foreach ($name in ($Agent -split ",")) {
         # never stops the user's work; the other agents' bridges follow the engine's mode (step 1).
         $Unreachable = @()
         if ($name -eq "claude") { $Unreachable = @("--on-unreachable", "allow") }
-        Invoke-Py $Configure --agent $name --scope user --server $Server --key $Key @TeamArgs @Unreachable
+        # Hermes is set up per profile (HERMES_HOME) and OpenClaw per state folder: no --scope.
+        $Scope = if ($name -in @("hermes", "openclaw")) { @() } else { @("--scope", "user") }
+        # One agent that cannot be set up (not installed on this PC) does not stop the others.
+        $rest = @($Py | Select-Object -Skip 1)
+        & $Py[0] @rest $Configure --agent $name @Scope --server $Server --key $Key @TeamArgs @Unreachable
+        $failed = $LASTEXITCODE -ne 0
     } finally {
         $env:SSL_CERT_FILE = $previous
+    }
+    if ($failed) {
+        Write-Host "경고: $name 연결 실패, 건너뜀" -ForegroundColor Yellow
+        $Skipped += $name
+        continue
     }
     if ($name -eq "claude") {
         Invoke-Py $Helper claude-env set --key $Key @CaArgs
@@ -268,4 +279,5 @@ Write-Host "설정 > 앱 > 설치된 앱에 'WithHuman 파일럿' 등록 (제거
 
 Write-Host ""
 Write-Host "완료 ($User). 열려 있는 터미널·IDE를 모두 닫았다 다시 연 뒤 에이전트를 쓰세요." -ForegroundColor Green
+if ($Skipped.Count) { Write-Host "연결하지 못한 에이전트: $($Skipped -join ', ')" -ForegroundColor Yellow }
 Write-Host "해제: powershell -ExecutionPolicy Bypass -File `"$($MyInvocation.MyCommand.Path)`" -Uninstall"
